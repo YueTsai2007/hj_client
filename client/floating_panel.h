@@ -6,6 +6,9 @@ class QVBoxLayout;
 class QLabel;
 class QMouseEvent;
 class QPaintEvent;
+class QMoveEvent;
+class QResizeEvent;
+class QShowEvent;
 class VideoView;
 
 // 可拖动、可缩放的悍匠液态玻璃悬浮面板：标题栏拖动，右下角握把缩放，支持平滑淡入。
@@ -22,11 +25,17 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void constrainToParent();
     QVBoxLayout *body_ = nullptr;
     QLabel *status_ = nullptr;
     bool dragging_ = false;
+    bool constraining_ = false;
     QPoint dragOffset_;
     VideoView *backdropSource_ = nullptr;
 };

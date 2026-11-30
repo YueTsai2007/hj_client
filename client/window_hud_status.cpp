@@ -1,0 +1,352 @@
+#include "window.h"
+#include "combat_view.h"
+#include "ui_theme.h"
+#include "map.h"
+#include "video_view.h"
+#include <QJsonArray>
+#include <QLabel>
+
+void Window::updateCombatHud() {
+    if (!combat_) return;
+    const auto number = [](const QJsonObject &object, const char *key, const QString &fallback) {
+        const auto value = object.value(QLatin1String(key));
+        if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
+        return value.isString() ? value.toString() : fallback;
+    };
+    const bool blue = ownSide_ == 1;
+    const QColor allyColor = blue ? ui_theme::kBlue : ui_theme::kRed;
+    const QColor enemyColor = blue ? ui_theme::kRed : ui_theme::kBlue;
+
+    if (hudAllyBigBar_) {
+        hudAllyBigBar_->setAccent(allyColor);
+        hudAllyBigBar_->setTitle(QStringLiteral("己方基地 // %1").arg(blue ? QStringLiteral("BLUE BASE") : QStringLiteral("RED BASE")));
+    }
+    if (hudEnemyBigBar_) {
+        hudEnemyBigBar_->setAccent(enemyColor);
+        hudEnemyBigBar_->setTitle(QStringLiteral("敌方基地 // %1").arg(blue ? QStringLiteral("RED BASE") : QStringLiteral("BLUE BASE")));
+        const double fps = combatVideo_ ? combatVideo_->videoFps() : 0.0;
+        const QString sig = connected_ ? QStringLiteral("● 在线 ▂▄▆█") : QStringLiteral("● 离线 ▂▁▁▁");
+        const QString vid = frameAge_.isValid() && fps > 0.5
+            ? QStringLiteral("%1 FPS · H/O/F3").arg(qRound(fps))
+            : (videoLink_ ? videoLink_->text() : QStringLiteral("图传待机")) + QStringLiteral(" · H/O/F3");
+        hudEnemyBigBar_->setStatusBadge(sig, vid);
+    }
+    if (hudSelfBar_) hudSelfBar_->setAccent(allyColor);
+    if (hudOutpostAllyBar_) hudOutpostAllyBar_->setAccent(allyColor);
+    if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setAccent(enemyColor);
+    for (auto *bar : hudAllyHpBar_) if (bar) bar->setAccent(allyColor);
+    for (auto *bar : hudEnemyHpBar_) if (bar) bar->setAccent(enemyColor);
+
+    // 基地大斜切总血条
+    const auto unit = messageFields("GlobalUnitStatus");
+    const auto baseAlly = number(unit, "baseHealth", QStringLiteral("--"));
+    const auto baseEnemy = number(unit, "enemyBaseHealth", QStringLiteral("--"));
+    const int baseMax = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") > 0
+        ? qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") : demoMode_ ? 5000 : 0;
+    const auto updateBigBar = [baseMax](LargeSkewedHealthBar *bar, const QString &text) {
+        if (!bar) return;
+        bool ok = false;
+        const uint v = text.toUInt(&ok);
+        const bool valid = ok && baseMax > 0 && v <= static_cast<uint>(baseMax);
+        bar->setHealth(text, valid ? static_cast<qreal>(v) / baseMax : 0.0, valid);
+    };
+    updateBigBar(hudAllyBigBar_, baseAlly);
+    updateBigBar(hudEnemyBigBar_, baseEnemy);
+
+    // 顶部战局经济 / 科技 / 控制度 / 累计伤害 / 买活金币微条
+    const auto logistics = messageFields("GlobalLogisticsStatus");
+    const auto respawn = messageFields("RobotRespawnStatus");
+    if (hudTacticalStrip_) {
+        const auto gold = number(logistics, "remainingEconomy", QStringLiteral("--"));
+        const auto tech = number(logistics, "techLevel", QStringLiteral("--"));
+        const auto cpA = number(unit, "totalCPAlly", QStringLiteral("--"));
+        const auto cpE = number(unit, "totalCPEnemy", QStringLiteral("--"));
+        const auto dmgA = number(unit, "totalDamageAlly", QStringLiteral("--"));
+        const auto dmgE = number(unit, "totalDamageEnemy", QStringLiteral("--"));
+        const auto payGold = number(respawn, "goldCostForRespawn", QStringLiteral("--"));
+        hudTacticalStrip_->setText(QStringLiteral(
+            "<span style='color:#9cb0c5'>经济</span> <b style='color:#ffc971'>%1</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>科技</span> <b style='color:#3ce8ff'>Lv.%2</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>控制度</span> <b style='color:%8'>%3</b> : <b style='color:%9'>%4</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>伤害</span> <b>%5</b> : %6"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>买活</span> <b style='color:#ffc971'>%7</b>")
+            .arg(gold, tech, cpA, cpE, dmgA, dmgE, payGold, allyColor.name(), enemyColor.name()));
+    }
+
+    // 前哨站血量
+    const auto outpostAlly = number(unit, blue ? "outpostBHealth" : "outpostRHealth", QStringLiteral("--"));
+    const auto outpostEnemy = number(unit, blue ? "outpostRHealth" : "outpostBHealth", QStringLiteral("--"));
+    if (hudOutpostAlly_) hudOutpostAlly_->setText(outpostAlly);
+    if (hudOutpostEnemy_) hudOutpostEnemy_->setText(outpostEnemy);
+    const int outpostMax = qEnvironmentVariableIntValue("HJ_OUTPOST_MAX_HP") > 0
+        ? qEnvironmentVariableIntValue("HJ_OUTPOST_MAX_HP") : 700;
+    const auto updateSmallBar = [](TacticalBar *bar, const QString &text, int maxVal) {
+        if (!bar) return;
+        bool ok = false;
+        const uint v = text.toUInt(&ok);
+        if (ok && maxVal > 0 && v <= static_cast<uint>(maxVal)) bar->setRatio(static_cast<qreal>(v) / maxVal);
+        else bar->reset();
+    };
+    updateSmallBar(hudOutpostAllyBar_, outpostAlly, outpostMax);
+    updateSmallBar(hudOutpostEnemyBar_, outpostEnemy, outpostMax);
+
+    // 计时与比分
+    const auto game = messageFields("GameStatus");
+    const qint64 gameAge = dataAgeMs("GameStatus");
+    const bool gameStale = gameAge < 0 || gameAge > dataTimeoutMs("GameStatus");
+    if (hudClock_) {
+        const auto seconds = game.value(QStringLiteral("stageCountdownSec"));
+        if (!gameStale && seconds.isDouble()) {
+            const int total = qMax(0, seconds.toInt());
+            hudClock_->setText(QStringLiteral("%1:%2").arg(total / 60, 2, 10, QLatin1Char('0')).arg(total % 60, 2, 10, QLatin1Char('0')));
+        } else {
+            hudClock_->setText(QStringLiteral("--:--"));
+        }
+    }
+    if (hudScore_) {
+        const auto red = number(game, "redScore", QStringLiteral("--"));
+        const auto blueScore = number(game, "blueScore", QStringLiteral("--"));
+        hudScore_->setText(QStringLiteral("RED %1  :  %2 BLUE").arg(red, blueScore));
+    }
+
+    // 本机双栏状态 + 独立热量条 + 准星遥测 + 受击/低血量暗角
+    const auto dynamic = messageFields("RobotDynamicStatus");
+    const auto staticSt = messageFields("RobotStaticStatus");
+    const auto buff = messageFields("Buff");
+    const auto hp = number(dynamic, "currentHealth", QStringLiteral("--"));
+    int maxHp = 0;
+    if (ownSide_ >= 0) {
+        const int ids[] = {1, 3, 4, 7};
+        for (size_t i = 0; i < 4; ++i) {
+            if (ids[i] == static_cast<int>(number_) && maxHealthAt_[i] >= 0) {
+                maxHp = static_cast<int>(maxHealth_[i]);
+                break;
+            }
+        }
+    }
+    if (hudSelfId_) hudSelfId_->setText(number_ > 0 ? QStringLiteral("%1").arg(number_, 2, 10, QLatin1Char('0')) : QStringLiteral("--"));
+    if (hudSelfHp_) hudSelfHp_->setText(maxHp > 0 ? QStringLiteral("%1 / %2").arg(hp).arg(maxHp) : QStringLiteral("%1 / --").arg(hp));
+
+    qreal hpRatio = -1.0;
+    if (hudSelfBar_) {
+        bool ok = false;
+        const int value = hp.toInt(&ok);
+        if (ok && maxHp > 0 && value <= maxHp) {
+            hpRatio = static_cast<qreal>(value) / maxHp;
+            hudSelfBar_->setRatio(hpRatio);
+            if (vignette_) {
+                if (lastSelfHp_ > 0 && value < lastSelfHp_) vignette_->triggerHitFlash();
+                vignette_->setLowHealthRatio(hpRatio);
+            }
+            lastSelfHp_ = value;
+        } else {
+            hudSelfBar_->reset();
+            lastSelfHp_ = -1;
+            if (vignette_) vignette_->setLowHealthRatio(-1.0);
+        }
+    }
+
+    qreal heatRatio = -1.0;
+    const auto ammo = number(dynamic, "remainingAmmo", QStringLiteral("--"));
+    const auto heatVal = dynamic.value(QStringLiteral("currentHeat"));
+    const auto maxHeatVal = staticSt.value(QStringLiteral("maxHeat"));
+    const QString heatStr = heatVal.isDouble() ? QString::number(heatVal.toDouble(), 'f', 0) : QStringLiteral("--");
+    const QString maxHeatStr = maxHeatVal.isDouble() ? QString::number(maxHeatVal.toInt()) : QStringLiteral("--");
+    if (heatVal.isDouble() && maxHeatVal.isDouble() && maxHeatVal.toDouble() > 0.0)
+        heatRatio = heatVal.toDouble() / maxHeatVal.toDouble();
+    if (hudSelfAmmoLbl_) hudSelfAmmoLbl_->setText(QStringLiteral("弹量 %1 发").arg(ammo));
+    if (hudSelfHeatLbl_) hudSelfHeatLbl_->setText(QStringLiteral("枪口热量  %1 / %2").arg(heatStr, maxHeatStr));
+    if (hudSelfHeatBar_) {
+        if (heatRatio >= 0.0) {
+            hudSelfHeatBar_->setAccent(heatRatio > 0.78 ? ui_theme::kRed : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan);
+            hudSelfHeatBar_->setRatio(heatRatio);
+        } else {
+            hudSelfHeatBar_->reset();
+        }
+    }
+    if (hudSelfBuffLbl_) {
+        const auto pending = respawn.value(QStringLiteral("isPendingRespawn"));
+        const auto ooc = dynamic.value(QStringLiteral("isOutOfCombat"));
+        const auto buffLv = buff.value(QStringLiteral("buffLevel"));
+        QString status = QStringLiteral("--");
+        if (pending.isBool()) {
+            if (pending.toBool()) status = QStringLiteral("等待复活");
+            else if (ooc.isBool()) status = ooc.toBool() ? QStringLiteral("脱战回血") : QStringLiteral("交战中");
+        }
+        if (buffLv.isDouble() && buffLv.toInt() > 0 && buffLv.toInt() <= 100) status += QStringLiteral(" · 增益%1").arg(buffLv.toInt());
+        hudSelfBuffLbl_->setText(status);
+    }
+    if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
+
+    // 双方编队血条 + 每机弹量（robot_bullets）
+    const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();
+    int allyAlive = 0, enemyAlive = 0;
+    const auto setSquadRow = [this, &bullets, &allyAlive, &enemyAlive](std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars, int i, int index) {
+        auto *bar = bars[static_cast<size_t>(i)];
+        auto *value = values[static_cast<size_t>(i)];
+        auto *ammoLbl = ammos[static_cast<size_t>(i)];
+        if (!bar || !value) return;
+        const size_t idx = static_cast<size_t>(index);
+        if (ammoLbl) {
+            ammoLbl->setText(index < bullets.size() && bullets.at(index).isDouble()
+                             ? QStringLiteral("%1发").arg(bullets.at(index).toInt())
+                             : QStringLiteral("--发"));
+        }
+        if (idx < health_.size() && health_[idx] > 0) {
+            if (index < 4) ++allyAlive; else ++enemyAlive;
+        }
+        const bool valid = idx < health_.size() && maxHealthAt_[idx] >= 0 && maxHealth_[idx] > 0 &&
+                           health_[idx] <= maxHealth_[idx];
+        if (!valid) {
+            bar->reset();
+            value->setText(idx < health_.size() ? QString::number(health_[idx]) : QStringLiteral("--"));
+            return;
+        }
+        bar->setRatio(static_cast<qreal>(health_[idx]) / maxHealth_[idx]);
+        value->setText(QString::number(health_[idx]));
+    };
+    for (int i = 0; i < 4; ++i) {
+        setSquadRow(hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_, i, i);
+        setSquadRow(hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_, i, i + 4);
+    }
+
+    // 地图标记同步 + 存活数与雷达延迟
+    const uint ownId = number_ > 0 ? static_cast<uint>(number_ + (ownSide_ == 1 ? 100 : 0)) : 0;
+    const std::vector<uint32_t> maxHealth(maxHealth_.begin(), maxHealth_.end());
+    for (auto *m : {map_, mapHud_})
+        if (m) m->setStatus(ownId, health_, maxHealth);
+
+    if (hudLegend_) {
+        const qint64 radarAge = dataAgeMs("RadarInfoToClient");
+        const QString rText = radarAge < 0 ? QStringLiteral("雷达 --") : QStringLiteral("雷达 %1s 前").arg(radarAge / 1000);
+        const QString counts = health_.size() == 8 ? QStringLiteral("%1:%2").arg(allyAlive).arg(enemyAlive) : QStringLiteral("--:--");
+        hudLegend_->setText(QStringLiteral("存 %1 · %2 · M 缩放").arg(counts, rText));
+    }
+
+    // 更新左侧战局态势对比卡
+    {
+        const auto cpAllyValue = unit.value(QStringLiteral("totalCPAlly"));
+        const auto cpEnemyValue = unit.value(QStringLiteral("totalCPEnemy"));
+        const auto dmgAllyValue = unit.value(QStringLiteral("totalDamageAlly"));
+        const auto dmgEnemyValue = unit.value(QStringLiteral("totalDamageEnemy"));
+        const bool cpKnown = cpAllyValue.isDouble() && cpEnemyValue.isDouble();
+        const bool damageKnown = dmgAllyValue.isDouble() && dmgEnemyValue.isDouble();
+        const bool healthKnown = health_.size() == 8 && !unit.isEmpty();
+        const auto cpA = static_cast<qint64>(cpAllyValue.toDouble());
+        const auto cpE = static_cast<qint64>(cpEnemyValue.toDouble());
+        const auto dmgA = static_cast<qint64>(dmgAllyValue.toDouble());
+        const auto dmgE = static_cast<qint64>(dmgEnemyValue.toDouble());
+        qint64 hpA = 0, hpE = 0;
+        if (healthKnown) {
+            for (size_t i = 0; i < health_.size(); ++i) (i < 4 ? hpA : hpE) += health_[i];
+        }
+        if (hudCpBar_) {
+            hudCpBar_->setAccent(allyColor);
+            if (cpKnown && cpA + cpE > 0) hudCpBar_->setRatio(static_cast<qreal>(cpA) / (cpA + cpE));
+            else hudCpBar_->reset();
+        }
+        if (hudDmgBar_) {
+            hudDmgBar_->setAccent(ui_theme::kGoldLight);
+            if (damageKnown && dmgA + dmgE > 0) hudDmgBar_->setRatio(static_cast<qreal>(dmgA) / (dmgA + dmgE));
+            else hudDmgBar_->reset();
+        }
+        if (hudTeamHpBar_) {
+            hudTeamHpBar_->setAccent(ui_theme::kGreen);
+            if (healthKnown && hpA + hpE > 0) hudTeamHpBar_->setRatio(static_cast<qreal>(hpA) / (hpA + hpE));
+            else hudTeamHpBar_->reset();
+        }
+        if (hudEconBody_) {
+            const auto diffStr = [](bool known, qint64 d) {
+                if (!known) return QStringLiteral("--");
+                const QString c = d >= 0 ? QStringLiteral("#5ce6a0") : QStringLiteral("#ff6b77");
+                return QStringLiteral("<b style='color:%1'>%2%3</b>").arg(c, d >= 0 ? QStringLiteral("+") : QString(), QString::number(d));
+            };
+            const auto gold = number(logistics, "remainingEconomy", QStringLiteral("--"));
+            const auto totalGold = number(logistics, "totalEconomyObtained", QStringLiteral("--"));
+            const auto tech = number(logistics, "techLevel", QStringLiteral("--"));
+            hudEconBody_->setText(QStringLiteral(
+                "<table width='100%' cellspacing='1'>"
+                "<tr><td style='color:#9cb0c5'>控制度差</td><td align='right'>%1 : %2 (%3)</td></tr>"
+                "<tr><td style='color:#9cb0c5'>伤害差</td><td align='right'>%4 : %5 (%6)</td></tr>"
+                "<tr><td style='color:#9cb0c5'>编队总血</td><td align='right'>%7 : %8 (%9)</td></tr>"
+                "<tr><td style='color:#9cb0c5'>经济 / 总计</td><td align='right'><b style='color:#ffc971'>%10</b> / %11 · <b style='color:#3ce8ff'>Lv.%12</b></td></tr>"
+                "</table>")
+                .arg(number(unit, "totalCPAlly", "--"), number(unit, "totalCPEnemy", "--"), diffStr(cpKnown, cpA - cpE))
+                .arg(number(unit, "totalDamageAlly", "--"), number(unit, "totalDamageEnemy", "--"), diffStr(damageKnown, dmgA - dmgE))
+                .arg(healthKnown ? QString::number(hpA) : QStringLiteral("--"),
+                     healthKnown ? QString::number(hpE) : QStringLiteral("--"), diffStr(healthKnown, hpA - hpE))
+                .arg(gold, totalGold, tech));
+        }
+    }
+
+    // 更新左侧本机定位与后勤遥测卡
+    if (hudTelemetryBody_) {
+        const auto pos = messageFields("RobotPosition");
+        const auto fmtF = [&pos](const char *k) {
+            const auto v = pos.value(QLatin1String(k));
+            return v.isDouble() ? QString::number(v.toDouble(), 'f', 2) : QStringLiteral("--");
+        };
+        const auto enc = number(logistics, "encryptionLevel", QStringLiteral("--"));
+        const auto payGold = number(respawn, "goldCostForRespawn", QStringLiteral("--"));
+        const auto canPay = respawn.value(QStringLiteral("canPayForRespawn"));
+        hudTelemetryBody_->setText(QStringLiteral(
+            "<table width='100%' cellspacing='2'>"
+            "<tr><td style='color:#9cb0c5'>本机坐标</td><td align='right'><b style='color:#f2f7fc'>X %1 · Y %2</b></td></tr>"
+            "<tr><td style='color:#9cb0c5'>高度 / 朝向</td><td align='right'>Z %3 · <b style='color:#3ce8ff'>%4°</b></td></tr>"
+            "<tr><td style='color:#9cb0c5'>加密等级</td><td align='right'><b style='color:#ffc971'>Lv.%5</b></td></tr>"
+            "<tr><td style='color:#9cb0c5'>买活状态</td><td align='right'><b style='color:#ffc971'>%6 金</b> · %7</td></tr>"
+            "</table>")
+            .arg(fmtF("x"), fmtF("y"), fmtF("z"), fmtF("yaw"), enc, payGold,
+                 !canPay.isBool() ? QStringLiteral("--")
+                     : canPay.toBool() ? QStringLiteral("<span style='color:#5ce6a0'>可买活</span>")
+                                      : QStringLiteral("<span style='color:#8ea3b8'>暂不可买</span>")));
+    }
+
+    // 更新右侧战场机制与机关卡
+    if (hudMechBody_) {
+        const auto mech = messageFields("GlobalSpecialMechanism");
+        const auto ids = mech.value(QStringLiteral("mechanismId")).toArray();
+        const auto times = mech.value(QStringLiteral("mechanismTimeSec")).toArray();
+        auto nameOf = [](int id) -> QString {
+            switch (id) {
+            case 1: return QStringLiteral("己方堡垒激活");
+            case 2: return QStringLiteral("敌方堡垒激活");
+            case 3: return QStringLiteral("R 前哨阵地");
+            case 4: return QStringLiteral("B 前哨阵地");
+            case 5: return QStringLiteral("R 基地阵地");
+            case 6: return QStringLiteral("B 基地阵地");
+            default: return QString();
+            }
+        };
+        QString html = QStringLiteral("<table width='100%' cellspacing='2'>");
+        int count = 0;
+        for (int i = 0; i < ids.size() && i < times.size(); ++i) {
+            const int id = ids.at(i).toInt();
+            const int sec = times.at(i).toInt();
+            const QString nm = nameOf(id);
+            if (nm.isEmpty()) continue;
+            QString val;
+            if (id >= 3) {
+                const QString col = sec > 0 ? QStringLiteral("#5ce6a0") : sec < 0 ? QStringLiteral("#ff6b77") : QStringLiteral("#9cb0c5");
+                const QString dir = sec > 0 ? QStringLiteral("己方推进") : sec < 0 ? QStringLiteral("对方推进") : QStringLiteral("僵持");
+                val = QStringLiteral("<b style='color:%1'>%2 %3s</b>").arg(col, dir).arg(qAbs(sec));
+            } else {
+                val = QStringLiteral("<b style='color:#ffc971'>%1s</b>").arg(sec);
+            }
+            html += QStringLiteral("<tr><td style='color:#ffc971'>▍ %1</td><td align='right'>%2</td></tr>").arg(nm, val);
+            ++count;
+        }
+        if (count == 0) {
+            html += dataAgeMs("GlobalSpecialMechanism") >= 0 && dataAgeMs("GlobalSpecialMechanism") <= dataTimeoutMs("GlobalSpecialMechanism")
+                ? QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>当前无激活特殊机制</td></tr>")
+                : QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>等待机制数据</td></tr>");
+        }
+        const auto coreState = number(messageFields("TechCoreMotionStateSync"), "basicState", QStringLiteral("--"));
+        const auto runeState = number(messageFields("RuneStatusSync"), "runeStatus", QStringLiteral("--"));
+        html += QStringLiteral(
+            "<tr><td style='color:#9cb0c5'>科技核心状态</td><td align='right'><b style='color:#3ce8ff'>%1</b></td></tr>"
+            "<tr><td style='color:#9cb0c5'>能量机关状态</td><td align='right'><b style='color:#ffc971'>%2</b></td></tr>"
+            "</table>").arg(coreState, runeState);
+        hudMechBody_->setText(html);
+    }
+}

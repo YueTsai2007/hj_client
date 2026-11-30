@@ -28,6 +28,7 @@ class FloatingPanel;
 class Crosshair;
 class LogoBadge;
 class QTimer;
+class QSettings;
 class QToolBar;
 class QStackedWidget;
 class QVBoxLayout;
@@ -61,49 +62,60 @@ private:
     void updateExchangePanel();
     void sendExchange();
     void sendRespawn();
+    static QSettings preferences();
     void applyWindowPreferences();
     void setupDetails();
     void focusPrimaryView();
     QWidget *addModule(const char *id, const QString &title, QWidget *content);
     void arrangeModules();
     void applyDefaultLayout();
-    void buildCompactPage();
     void moveModule(QWidget *source, QWidget *target);
+    bool canMoveModule(QWidget *source, QWidget *target) const;
     void addEvent(const QString &text);
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
     void updateVideo();
     void markStale();
     qint64 dataAgeMs(const char *topic);
+    int dataTimeoutMs(const char *topic) const;
     void setBaseHealth(QLabel *label, QProgressBar *bar, const QString &health);
     void showHealth(const std::vector<uint32_t> &health);
     void showHealthPlaceholder(const QString &status);
     void updateAlert();
-    void recordMessage(std::unique_ptr<rm2027::Message> message);
-    static QJsonObject toFields(const rm2027::Message &message);
     QJsonObject messageFields(const std::string &topic);
     void refreshDetails();
     void refreshSummary();
     void showDetails();
-    struct MessageRecord { std::shared_ptr<const rm2027::Message> message; QJsonObject fields; std::string error; uint64_t count = 0; qint64 receivedAt = 0; qint64 receivedTick = 0; };
+    struct MessageRecord {
+        QJsonObject fields;
+        std::string error;
+        uint64_t count = 0;
+        uint64_t connectionEpoch = 0;
+        qint64 receivedAt = 0;
+        qint64 receivedTick = 0;
+    };
+    MessageRecord recordRaw(const std::string &topic, const std::string &payload);
+    MessageRecord latestRecord(const std::string &topic);
+    bool isCurrent(const MessageRecord &record);
     static QJsonObject messageFields(const MessageRecord &record);
     std::mutex recordsMutex_;
     std::map<std::string, MessageRecord> records_;
+    // Transport epoch is accessed under recordsMutex_; GUI epoch is UI-thread only.
+    uint64_t transportEpoch_ = 0;
+    bool transportConnected_ = false;
+    uint64_t connectionEpoch_ = 0;
     QWidget *mapDock_ = nullptr, *videoDock_ = nullptr, *detailsDock_ = nullptr, *roleDock_ = nullptr;
-    QWidget *allyModule_ = nullptr, *enemyModule_ = nullptr, *eventsModule_ = nullptr, *analysisModule_ = nullptr;
-    QWidget *bottomLeft_ = nullptr;
-    class QHBoxLayout *bottomLeftLayout_ = nullptr;
-    void buildDockPage();
+    QWidget *allyModule_ = nullptr, *eventsModule_ = nullptr, *analysisModule_ = nullptr;
     QLabel *roleInfo_ = nullptr;
     Role role_ = Role::Unknown;
     uint number_ = 0;
     int side_ = -1;
     QToolBar *toolbar_ = nullptr;
-    QVBoxLayout *primaryLayout_ = nullptr;
     QSplitter *workspace_ = nullptr, *sidebar_ = nullptr;
+    QSplitter *primaryColumn_ = nullptr, *bottomRow_ = nullptr;
     QList<QWidget *> sidebarModules_, defaultSidebar_;
+    QList<QWidget *> bottomModules_, defaultBottom_;
     QWidget *metricsPage_ = nullptr;
     bool demoMode_ = false;
-    bool mapPriority_ = true;
     bool videoPriority_ = false;   // 数据视图默认：地图占主视图，F2 可临时换成图传
     QWidget *details_ = nullptr;
     QListWidget *topics_ = nullptr;
@@ -136,7 +148,7 @@ private:
     std::vector<uint32_t> health_;
     int ownSide_ = -1;
     bool connected_ = false;
-    qint64 connectedAtTick_ = 0;
+    QString mechanismBanner_;
     uint64_t videoSequence_ = 0;
     std::vector<uint8_t> frame_;
 
@@ -184,7 +196,6 @@ private:
     QVector<QPair<QLabel *, int>> hudFonts_;
     qreal hudScale_ = 1.0;
     int minimapMode_ = 0;   // 0=右下角小地图, 1=展开战术大地图, 2=收起隐藏（M 键切换）
-    std::map<std::string, uint64_t> hudCounts_;
     std::atomic<bool> refreshPending_{false};
 
     // 兑换面板（O 键）

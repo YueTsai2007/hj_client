@@ -13,6 +13,7 @@
 #include <QStyle>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <optional>
 
 namespace {
 QString robotName(int id) {
@@ -80,38 +81,61 @@ void Window::setBaseHealth(QLabel *label, QProgressBar *bar, const QString &heal
 }
 
 qint64 Window::dataAgeMs(const char *topic) {
-    std::lock_guard<std::mutex> lock(recordsMutex_);
-    const auto it = records_.find(topic);
-    if (it == records_.end() || it->second.receivedTick < connectedAtTick_) return -1;
-    return monotonicMs() - it->second.receivedTick;
+    const auto record = latestRecord(topic);
+    if (!isCurrent(record) || !record.error.empty()) return -1;
+    return qMax<qint64>(0, monotonicMs() - record.receivedTick);
+}
+
+int Window::dataTimeoutMs(const char *topic) const {
+    const int timeout = topics::timeoutMs(topic);
+    // The local demo publishes each periodic topic once per second.
+    return demoMode_ ? qMax(timeout, 3000) : timeout;
 }
 
 void Window::markStale() {
     map_->expireRobotPositions();
     if (mapHud_) mapHud_->expireRobotPositions();
-    bool maxExpired = false;
-    for (auto &timestamp : maxHealthAt_) {
-        if (timestamp >= 0 && maxClock_.elapsed() - timestamp > 3000) { timestamp = -1; maxExpired = true; }
-    }
-    if (maxExpired && !health_.empty()) showHealth(health_);
 
-    // 过期不再清空：保留最后一次的值，只把颜色变灰，具体多久没更新由告警条给出。
-    const auto apply = [this](const char *topic, qint64 thresholdMs, std::initializer_list<QLabel *> labels) {
-        const qint64 age = dataAgeMs(topic);
-        const bool stale = age >= 0 && age > thresholdMs;
-        for (QLabel *label : labels) {
-            if (!label || label->property("stale").toBool() == stale) continue;
-            label->setProperty("stale", stale);
-            label->setStyleSheet(stale ? QStringLiteral("color:#6d7885;") : QString());
+    bool maxExpired = false;
+    for (size_t i = 0; i < maxHealthAt_.size(); ++i) {
+        auto &timestamp = maxHealthAt_[i];
+        if (timestamp >= 0 && maxClock_.elapsed() - timestamp > dataTimeoutMs("RobotStaticStatus")) {
+            timestamp = -1;
+            maxHealth_[i] = 0;
+            maxExpired = true;
         }
+    }
+
+    const auto expired = [this](const char *topic, QElapsedTimer &timer) {
+        if (!timer.isValid()) return false;
+        const qint64 age = dataAgeMs(topic);
+        if (age >= 0 && age <= dataTimeoutMs(topic)) return false;
+        timer.invalidate();
+        return true;
     };
-    apply("GameStatus", topics::timeoutMs("GameStatus"), {scoreRed_, scoreBlue_, clock_, round_});
-    apply("GlobalUnitStatus", topics::timeoutMs("GlobalUnitStatus"), {damage_});
-    apply("GlobalLogisticsStatus", topics::timeoutMs("GlobalLogisticsStatus"), {economy_});
-    apply("RobotPosition", topics::timeoutMs("RobotPosition"), {position_});
-    apply("RadarInfoToClient", topics::timeoutMs("RadarInfoToClient"), {radar_});
-    apply("RobotDynamicStatus", topics::timeoutMs("RobotDynamicStatus"), {localStatus_[0], localStatus_[1], localStatus_[2]});
-    apply("RobotRespawnStatus", topics::timeoutMs("RobotRespawnStatus"), {localStatus_[3]});
+    const auto stale = QStringLiteral("数据已过期");
+    if (expired("GameStatus", gameAge_)) {
+        scoreRed_->setText("--");
+        scoreBlue_->setText("--");
+        clock_->setText("--:--");
+        round_->setText(QStringLiteral("比赛状态已过期"));
+        dataStatus_->setText(QStringLiteral("等待比赛数据恢复"));
+    }
+    if (expired("GlobalUnitStatus", unitAge_)) {
+        setBaseHealth(baseRed_, baseRedBar_, QStringLiteral("--"));
+        setBaseHealth(baseBlue_, baseBlueBar_, QStringLiteral("--"));
+        damage_->setText(QStringLiteral("累计伤害　") + stale);
+        health_.clear();
+        showHealthPlaceholder(stale);
+    } else if (maxExpired && !health_.empty()) {
+        showHealth(health_);
+    }
+    if (expired("GlobalLogisticsStatus", economyAge_))
+        economy_->setText(QStringLiteral("经济数据　") + stale);
+    if (expired("RobotPosition", positionAge_))
+        position_->setText(QStringLiteral("机器人坐标：") + stale);
+    if (expired("RadarInfoToClient", radarAge_))
+        radar_->setText(QStringLiteral("雷达坐标：") + stale);
 }
 
 void Window::showHealth(const std::vector<uint32_t> &health) {
@@ -159,25 +183,37 @@ void Window::updateAlert() {
     if (!connected_) {
         issues << QStringLiteral("通信未连接");
     } else {
-        const auto report = [this, &issues](const char *topic, qint64 thresholdMs, const char *name) {
+        const auto report = [this, &issues](const char *topic, const char *name) {
             const qint64 age = dataAgeMs(topic);
             if (age < 0) issues << QString::fromUtf8(name) + QStringLiteral("未就绪");
-            else if (age > thresholdMs) issues << QString::fromUtf8(name) + QStringLiteral("已 %1 秒未更新").arg(age / 1000);
+            else if (age > dataTimeoutMs(topic))
+                issues << QString::fromUtf8(name) + QStringLiteral("已 %1 秒未更新").arg(age / 1000.0, 0, 'f', 1);
         };
-        report("GameStatus", topics::timeoutMs("GameStatus"), "比赛状态");
-        report("GlobalUnitStatus", topics::timeoutMs("GlobalUnitStatus"), "机器人血量");
-        report("GlobalLogisticsStatus", topics::timeoutMs("GlobalLogisticsStatus"), "经济");
-        report("RobotDynamicStatus", topics::timeoutMs("RobotDynamicStatus"), "本机状态");
-        report("RobotModuleStatus", topics::timeoutMs("RobotModuleStatus"), "模块状态");
-        report("RadarInfoToClient", topics::timeoutMs("RadarInfoToClient"), "雷达");
-        if (!health_.empty() && health_.size() != 8) issues << QStringLiteral("机器人血量数据长度异常");
+        report("GameStatus", "比赛状态");
+        report("GlobalUnitStatus", "机器人血量");
+        report("GlobalLogisticsStatus", "经济");
+        report("RobotDynamicStatus", "本机状态");
+        report("RobotModuleStatus", "模块状态");
+        report("RadarInfoToClient", "雷达");
+        if (!health_.empty() && health_.size() != 8)
+            issues << QStringLiteral("机器人血量数据长度异常");
     }
-    if (video_ && !video_->running()) issues << QStringLiteral("图传接收器未启动");
-    else if (!frameAge_.isValid()) issues.prepend(gotVideo_ ? QStringLiteral("图传已中断") : QStringLiteral("等待图传首帧"));
+    if (!video_ || !video_->running()) issues << QStringLiteral("图传接收器未启动");
+    else if (!frameAge_.isValid())
+        issues << (gotVideo_ ? QStringLiteral("图传已中断") : QStringLiteral("等待图传首帧"));
     if (localStatus_[0]->text() == QLatin1String("0"))
         issues << QStringLiteral("本机血量为零");
-    // 顶部条已被“机制提示条”接管（在 refreshSummary 里维护），这里不再写文本。
-    Q_UNUSED(issues);
+
+    QStringList lines = issues;
+    if (!mechanismBanner_.isEmpty()) lines << mechanismBanner_;
+    const QString text = lines.join(QStringLiteral("  ·  "));
+    alert_->setToolTip(text);
+    const QString visibleText = text.isEmpty() ? QString() : QStringLiteral("● ") + text;
+    const int availableWidth = qMax(100, alert_->width() - 24);
+    alert_->setText(alert_->fontMetrics().elidedText(visibleText, Qt::ElideRight, availableWidth));
+    alert_->setVisible(!text.isEmpty());
+    if (hudFeed_)
+        hudFeed_->setMechanismBanner(text, issues.isEmpty() ? QColor("#e8a33d") : QColor("#ffba70"));
 }
 
 void Window::refreshSummary() {
@@ -186,51 +222,61 @@ void Window::refreshSummary() {
     if (topBar_) {
         const auto field = [this](const char *topic, const char *key, const QString &fallback = QStringLiteral("--")) {
             const auto value = messageFields(topic).value(QLatin1String(key));
-            return value.isDouble() ? QString::number(value.toInt()) : fallback;
+            if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
+            return value.isString() ? value.toString() : fallback;
         };
         const bool blue = ownSide_ == 1;
         const auto postAlly = field("GlobalUnitStatus", blue ? "outpostBHealth" : "outpostRHealth");
         const auto postEnemy = field("GlobalUnitStatus", blue ? "outpostRHealth" : "outpostBHealth");
         const auto economy = field("GlobalLogisticsStatus", "remainingEconomy");
-        const auto fortAlly = field("GlobalUnitStatus", blue ? "enemyBaseStatus" : "baseStatus");
-        const auto fortEnemy = field("GlobalUnitStatus", blue ? "baseStatus" : "enemyBaseStatus");
+        const auto fortAlly = field("GlobalUnitStatus", "baseStatus");
+        const auto fortEnemy = field("GlobalUnitStatus", "enemyBaseStatus");
         const auto respawnGold = field("RobotRespawnStatus", "goldCostForRespawn");
-        const auto canPay = messageFields("RobotRespawnStatus").value(QStringLiteral("canPayForRespawn")).toBool();
+        const auto canPay = messageFields("RobotRespawnStatus").value(QStringLiteral("canPayForRespawn"));
         topBar_->setText(QStringLiteral(
             "<span style='color:#8da0b3'>前哨</span> <span style='color:#ff5a67'>%1</span> : <span style='color:#3ea8ff'>%2</span>"
             "　｜　<span style='color:#8da0b3'>经济</span> <span style='color:#ffc971'>%3</span>"
             "　｜　<span style='color:#8da0b3'>堡垒</span> %4 : %5"
             "　｜　<span style='color:#8da0b3'>买活</span> <span style='color:#ffc971'>%6</span> 金币 %7")
             .arg(postAlly, postEnemy, economy, fortAlly, fortEnemy, respawnGold,
-                 canPay ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")));
+                 canPay.isBool() ? (canPay.toBool() ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")) : QStringLiteral("--")));
     }
     if (analysis_) {
-        const auto number = [this](const char *topic, const char *key) -> qint64 {
+        const auto number = [this](const char *topic, const char *key) -> std::optional<qint64> {
             const auto value = messageFields(topic).value(QLatin1String(key));
-            return value.isDouble() ? static_cast<qint64>(value.toDouble()) : 0;
+            if (!value.isDouble()) return std::nullopt;
+            return static_cast<qint64>(value.toDouble());
         };
-        const qint64 cpAlly = number("GlobalUnitStatus", "totalCPAlly");
-        const qint64 cpEnemy = number("GlobalUnitStatus", "totalCPEnemy");
-        const qint64 dmgAlly = number("GlobalUnitStatus", "totalDamageAlly");
-        const qint64 dmgEnemy = number("GlobalUnitStatus", "totalDamageEnemy");
-        qint64 hpAlly = 0, hpEnemy = 0;
-        for (size_t i = 0; i < health_.size(); ++i) (i < 4 ? hpAlly : hpEnemy) += health_[i];
-        const qint64 gold = number("GlobalLogisticsStatus", "remainingEconomy");
-        const auto diff = [](qint64 a, qint64 b) {
-            const qint64 d = a - b;
+        const auto cpAlly = number("GlobalUnitStatus", "totalCPAlly");
+        const auto cpEnemy = number("GlobalUnitStatus", "totalCPEnemy");
+        const auto dmgAlly = number("GlobalUnitStatus", "totalDamageAlly");
+        const auto dmgEnemy = number("GlobalUnitStatus", "totalDamageEnemy");
+        std::optional<qint64> hpAlly, hpEnemy;
+        if (health_.size() == 8 && !messageFields("GlobalUnitStatus").isEmpty()) {
+            hpAlly = hpEnemy = 0;
+            for (size_t i = 0; i < health_.size(); ++i)
+                *(i < 4 ? hpAlly : hpEnemy) += health_[i];
+        }
+        const auto gold = number("GlobalLogisticsStatus", "remainingEconomy");
+        const auto valueText = [](const std::optional<qint64> &value) {
+            return value ? QString::number(*value) : QStringLiteral("--");
+        };
+        const auto diff = [](const std::optional<qint64> &a, const std::optional<qint64> &b) {
+            if (!a || !b) return QStringLiteral("--");
+            const qint64 d = *a - *b;
             const QString color = d >= 0 ? QStringLiteral("#7fe0a8") : QStringLiteral("#ff8a93");
             return QStringLiteral("<span style='color:%1'>%2%3</span>").arg(color,
                 d >= 0 ? QStringLiteral("+") : QString(), QString::number(d));
         };
         // 参考 ClearWei：按“战局 / 资源”分组，用色条区分维度，数值加粗放大
-        const auto row = [](const QString &accent, const QString &name, qint64 value, const QString &diffHtml) {
+        const auto row = [&valueText](const QString &accent, const QString &name, const std::optional<qint64> &value, const QString &diffHtml) {
             return QStringLiteral(
                 "<tr>"
                 "<td style='color:%1;font-size:16px'>▍</td>"
                 "<td style='color:#c7d2de;font-size:13px'>%2</td>"
                 "<td align='right' style='color:#eaf1f7;font-size:19px;font-weight:700'>%3</td>"
                 "<td align='right' style='font-size:14px;font-weight:700'>%4</td>"
-                "</tr>").arg(accent, name, QString::number(value), diffHtml);
+                "</tr>").arg(accent, name, valueText(value), diffHtml);
         };
         QString html = QStringLiteral(
             "<table width='100%' cellspacing='3'>"
@@ -295,16 +341,7 @@ void Window::refreshSummary() {
             }
             parts << QStringLiteral("%1 %2").arg(name, detail);
         }
-        if (parts.isEmpty()) {
-            alert_->clear();
-            alert_->setVisible(false);
-            if (hudFeed_) hudFeed_->setMechanismBanner(QString(), QColor("#e8a33d"));
-        } else {
-            const QString joined = parts.join(QStringLiteral("　·　"));
-            alert_->setText(QStringLiteral("● ") + joined);
-            alert_->setVisible(true);
-            if (hudFeed_) hudFeed_->setMechanismBanner(joined, QColor("#e8a33d"));
-        }
+        mechanismBanner_ = parts.join(QStringLiteral("　·　"));
     }
     const auto setLocal = [this](int index, const QString &text) {
         if (localStatus_[index]->text() != text) localStatus_[index]->setText(text);
@@ -368,12 +405,16 @@ void Window::refreshSummary() {
         const auto unavailable = [&](const QString &text) {
             for (int i = first; i < first + count; ++i) setLocal(i, text);
         };
-        if (it == snapshot.end() || it->second.receivedTick < connectedAtTick_) {
+        if (it == snapshot.end() || !isCurrent(it->second)) {
             unavailable(QStringLiteral("等待数据"));
             return;
         }
         if (!it->second.error.empty()) {
             unavailable(QStringLiteral("数据异常"));
+            return;
+        }
+        if (monotonicMs() - it->second.receivedTick > dataTimeoutMs(topic)) {
+            unavailable(QStringLiteral("数据已过期"));
             return;
         }
         const auto &fields = it->second.fields;
@@ -389,9 +430,13 @@ void Window::refreshSummary() {
             return;
         }
         if (topicName == "RobotRespawnStatus") {
-            if (!fields.value("isPendingRespawn").toBool()) {
+            const auto pending = fields.value("isPendingRespawn");
+            if (!pending.isBool()) {
+                setLocal(3, QStringLiteral("--"));
+            } else if (!pending.toBool()) {
                 setLocal(3, QStringLiteral("无需复活"));
-            } else if (fields.value("totalRespawnProgress").toInt() > 0) {
+            } else if (fields.value("currentRespawnProgress").isDouble() &&
+                       fields.value("totalRespawnProgress").toDouble() > 0) {
                 setLocal(3, QStringLiteral("%1 / %2")
                     .arg(fields.value("currentRespawnProgress").toInt())
                     .arg(fields.value("totalRespawnProgress").toInt()));
@@ -414,11 +459,11 @@ void Window::refreshSummary() {
             lines << QString::fromUtf8(field.title) + QStringLiteral("：原始字段解析失败");
             continue;
         }
-        if (it->second.receivedTick < connectedAtTick_) {
+        if (!isCurrent(it->second)) {
             lines << QString::fromUtf8(field.title) + QStringLiteral("：等待当前连接更新");
             continue;
         }
-        if (!field.triggered && now - it->second.receivedTick > 3000) {
+        if (!field.triggered && now - it->second.receivedTick > dataTimeoutMs(field.topic)) {
             lines << QString::fromUtf8(field.title) + QStringLiteral("：数据已过期");
             continue;
         }

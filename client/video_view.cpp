@@ -13,7 +13,6 @@ VideoView::VideoView(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(180, 110);
     setPlaceholder(QStringLiteral("等待图传首帧"));
-    fpsClock_.start();
     standbyTimer_ = new QTimer(this);
     standbyTimer_->setInterval(50);
     connect(standbyTimer_, &QTimer::timeout, this, [this] {
@@ -63,22 +62,35 @@ VideoView::VideoView(QWidget *parent) : QWidget(parent) {
 }
 
 void VideoView::setFrame(QImage frame) {
-    frame_ = std::move(frame);
-    ++fpsFrames_;
-    const qint64 ms = fpsClock_.elapsed();
-    if (ms >= 800) {
-        fps_ = fpsFrames_ * 1000.0 / ms;
-        fpsFrames_ = 0;
-        fpsClock_.restart();
+    if (frame.isNull()) {
+        setPlaceholder(QStringLiteral("等待有效图传画面"));
+        return;
     }
+    frame_ = std::move(frame);
+    if (!fpsClock_.isValid()) {
+        // 首帧作为统计起点，等待足够的后续帧再计算 FPS。
+        fpsClock_.start();
+        setAccessibleName(QStringLiteral("图传画面"));
+    } else {
+        ++fpsFrames_;
+        const qint64 ms = fpsClock_.elapsed();
+        if (ms >= 800) {
+            fps_ = fpsFrames_ * 1000.0 / ms;
+            fpsFrames_ = 0;
+            fpsClock_.restart();
+        }
+    }
+    placeholder_.clear();
     rebuildBlurredBackdrop();
     update();
 }
 
 void VideoView::setPlaceholder(const QString &text) {
+    fpsClock_.invalidate();
+    fpsFrames_ = 0;
+    fps_ = 0.0;
     if (frame_.isNull() && placeholder_ == text) return;
     frame_ = {};
-    fps_ = 0.0;
     placeholder_ = text;
     setAccessibleName(text);
     rebuildBlurredBackdrop();

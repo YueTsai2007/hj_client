@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QHBoxLayout>
 #include "rm2027/api/wire_format.h"
+#include "rm2027/api/detail/registry.h"
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QJsonDocument>
@@ -131,9 +132,14 @@ void Window::refreshDetails() {
     const QString payload = QString::fromUtf8(QJsonDocument(messageFields(record)).toJson(QJsonDocument::Indented));
     const auto time = QDateTime::fromMSecsSinceEpoch(record.receivedAt).toString("yyyy-MM-dd HH:mm:ss.zzz");
     const auto topicName = QString::fromStdString(name);
-    const bool historical = !connected_ || record.receivedTick < connectedAtTick_;
+    QString status = QStringLiteral("当前连接收到的数据");
+    const auto *descriptor = rm2027::findMessage(name);
+    if (!isCurrent(record))
+        status = QStringLiteral("历史数据，当前连接尚未收到更新");
+    else if ((!descriptor || !descriptor->triggered) && dataAgeMs(name.c_str()) > dataTimeoutMs(name.c_str()))
+        status = QStringLiteral("当前连接收到的历史数据（已过期）");
     const QString text = QStringLiteral("消息：%1 / %2\n接收次数：%3\n最后接收：%4\n连接：%5\n\n%6")
-        .arg(topicTitle(topicName), topicName).arg(record.count).arg(time, historical ? QStringLiteral("历史数据，当前连接尚未收到更新") : QStringLiteral("当前连接收到的数据"), payload);
+        .arg(topicTitle(topicName), topicName).arg(record.count).arg(time, status, payload);
     if (messageDetails_->toPlainText() != text) {
         const int scroll = messageDetails_->verticalScrollBar()->value();
         messageDetails_->setPlainText(text);

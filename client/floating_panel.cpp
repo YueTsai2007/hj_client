@@ -7,9 +7,13 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QMoveEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPropertyAnimation>
+#include <QResizeEvent>
+#include <QScrollArea>
+#include <QShowEvent>
 #include <QVBoxLayout>
 
 namespace {
@@ -31,6 +35,7 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return;
         dragStart_ = event->globalPos();
         startSize_ = panel_->size();
         event->accept();
@@ -38,8 +43,15 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override {
         if (!(event->buttons() & Qt::LeftButton)) return;
         const QPoint delta = event->globalPos() - dragStart_;
-        panel_->resize(qMax(panel_->minimumWidth(), startSize_.width() + delta.x()),
-                       qMax(panel_->minimumHeight(), startSize_.height() + delta.y()));
+        QSize available = panel_->maximumSize();
+        if (const auto *parent = panel_->parentWidget()) {
+            const QRect bounds = parent->contentsRect();
+            available = QSize(bounds.right() - panel_->x() + 1, bounds.bottom() - panel_->y() + 1);
+        }
+        panel_->resize(qBound(panel_->minimumWidth(), startSize_.width() + delta.x(),
+                              qMax(panel_->minimumWidth(), available.width())),
+                       qBound(panel_->minimumHeight(), startSize_.height() + delta.y(),
+                              qMax(panel_->minimumHeight(), available.height())));
         event->accept();
     }
 
@@ -76,10 +88,19 @@ FloatingPanel::FloatingPanel(const QString &title, QWidget *parent) : QFrame(par
     head->addWidget(tag);
     outer->addLayout(head);
 
-    body_ = new QVBoxLayout;
+    // 浮窗可以缩到较小的父窗口；内容超过可用高度时滚动，而非把面板撑出边界。
+    auto *scroll = new QScrollArea(this);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;border:none;}"));
+    scroll->viewport()->setAutoFillBackground(false);
+    auto *bodyWidget = new QWidget;
+    bodyWidget->setAutoFillBackground(false);
+    body_ = new QVBoxLayout(bodyWidget);
     body_->setContentsMargins(0, 0, 0, 0);
     body_->setSpacing(8);
-    outer->addLayout(body_, 1);
+    scroll->setWidget(bodyWidget);
+    outer->addWidget(scroll, 1);
 
     status_ = new QLabel(this);
     status_->setStyleSheet(QStringLiteral("color:#5ce6a0;font-size:13px;font-weight:700;"));
@@ -90,6 +111,8 @@ FloatingPanel::FloatingPanel(const QString &title, QWidget *parent) : QFrame(par
     bottom->addStretch();
     bottom->addWidget(grip);
     outer->addLayout(bottom);
+
+    if (parentWidget()) parentWidget()->installEventFilter(this);
 }
 
 void FloatingPanel::showAnimated() {
@@ -159,4 +182,41 @@ void FloatingPanel::mouseMoveEvent(QMouseEvent *event) {
 void FloatingPanel::mouseReleaseEvent(QMouseEvent *event) {
     dragging_ = false;
     QFrame::mouseReleaseEvent(event);
+}
+
+void FloatingPanel::constrainToParent() {
+    if (constraining_ || !parentWidget()) return;
+    const QRect bounds = parentWidget()->contentsRect();
+    if (bounds.isEmpty()) return;
+    constraining_ = true;
+    setMinimumSize(qMin(320, bounds.width()), qMin(220, bounds.height()));
+    setMaximumSize(bounds.size());
+    if (size().width() > bounds.width() || size().height() > bounds.height())
+        resize(size().boundedTo(bounds.size()));
+    const int maxX = qMax(bounds.left(), bounds.right() - width() + 1);
+    const int maxY = qMax(bounds.top(), bounds.bottom() - height() + 1);
+    const QPoint position(qBound(bounds.left(), x(), maxX), qBound(bounds.top(), y(), maxY));
+    if (position != pos()) move(position);
+    constraining_ = false;
+}
+
+void FloatingPanel::moveEvent(QMoveEvent *event) {
+    QFrame::moveEvent(event);
+    constrainToParent();
+}
+
+void FloatingPanel::resizeEvent(QResizeEvent *event) {
+    QFrame::resizeEvent(event);
+    constrainToParent();
+}
+
+void FloatingPanel::showEvent(QShowEvent *event) {
+    constrainToParent();
+    QFrame::showEvent(event);
+}
+
+bool FloatingPanel::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == parentWidget() && event->type() == QEvent::Resize)
+        constrainToParent();
+    return QFrame::eventFilter(watched, event);
 }
