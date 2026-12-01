@@ -52,6 +52,15 @@ python3 python/run_demo_server.py --host 127.0.0.1 --port 3333
 - **模块自检**：`RobotModuleStatus` 的 8 个模块（电源/RFID/灯带/小发射/大发射/UWB/装甲/图传），`1` 绿正常、`0` 红异常、无数据灰。
 - **刷新策略**：**收到即更新**。每条下行消息到达后由 `recordMessage` 触发一次刷新（同一轮事件循环内多次消息合并），不依赖固定频率的定时器；定时器只负责过期判断。
 
+## 键鼠操控
+
+- Ubuntu 原生 X11 构建需要 `libqt5x11extras5-dev`、`libx11-dev` 和 `libxi-dev`。启动时操控关闭。
+- 比赛中，先在官方选手端选择自定义终端为键鼠指令来源。进入「作战 → 图传」页，确认 MQTT 已连接且图传正在更新，点击工具栏的「启用自定义键鼠」。`W/A/S/D` 提供方向输入，鼠标提供相对位移输入。
+- 按 `Esc` 释放鼠标并停用。切页、打开浮动面板、窗口失焦、图传超过 500 毫秒未更新或 MQTT 断开时也会停用，恢复后需要手动启用。
+- 键鼠通过现有 MQTT 连接发布 `KeyboardMouseControl`，采用 QoS 0、非保留消息。发送间隔至少 16.667 毫秒，跳过过期周期。停用时在连接允许的情况下优先发送一帧全零输入。突然断网时，车端的输入失效保护负责停控，实机联调时需核验图传模块断流后的输出行为。
+
+本地可用后端 `rm_server` 和 `rm_video_tx` 启动模拟 MQTT 与图传，观察正常按键、松键、失焦和断线后的上行记录。采集与发布分离、失焦时释放输入、实时消息单独处理的做法参考了 [PIP 键鼠实现](https://github.com/PIP-AlgorithmGroup/PIP-Client-2027/blob/v0.4.0-rc.1/docs/modules/keyboard_mouse_input.md)、[RM27_CustomTerminal 会话实现](https://github.com/abing-coder/RM27_CustomTerminal/blob/5752c63c464bc5414f9cf7eb620aeef3b3574ae8/src/session/operator_session.cpp#L589-L649) 和 [PnX 上行实现](https://github.com/PnX-HKUSTGZ/CustomClient-RM27/blob/79305784b3409c95a0aea98a416dfb3a066762bd/src/RmClient.Transport/Mqtt/Rm2027MqttTelemetrySource.cs#L341-L359)。
+
 ## 地图与坐标归一化
 
 - **底图**：取自《RoboMaster 2027 超级对抗赛比赛规则手册 V1.0.0》图 4-1 战场俯视渲染图，裁去页边后降饱和、压暗，存为 `client/reference/field.png`，经 `resources.qrc` 以 `:/images/field.png` 打包；`client/map.cpp` 以 `KeepAspectRatioByExpanding` 铺满 + 暗色蒙版 + 金色边框绘制，**场地结构本身是官方的，不再手绘**。

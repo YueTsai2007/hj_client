@@ -17,6 +17,7 @@ class QProgressBar;
 class QListWidget;
 class Map;
 class CombatView;
+class KeyboardControl;
 class HudCard;
 class FloatingPanel;
 class Crosshair;
@@ -39,6 +40,7 @@ private:
     static Role roleOfId(uint number);
     QString roleLabel() const;
     bool roleNeedsPanel() const;
+    bool event(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -63,6 +65,11 @@ private:
     void addEvent(const QString &text);
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
     void updateVideo();
+    bool onCombatVideoPage() const;
+    QString keyboardControlBlockReason() const;
+    void enableKeyboardControl();
+    void stopKeyboardControl(const QString &notice = {});
+    void updateKeyboardControl();
     void markStale();
     qint64 dataAgeMs(const char *topic);
     void setBaseHealth(QLabel *label, QProgressBar *bar, const QString &health);
@@ -99,6 +106,18 @@ private:
     QListWidget *topics_ = nullptr;
     QPlainTextEdit *messageDetails_ = nullptr;
     std::unique_ptr<rm2027::Client> client_;
+    struct KeyboardDisconnectCallback {
+        std::mutex mutex;
+        KeyboardControl *control = nullptr;
+    };
+    std::unique_ptr<KeyboardControl> keyboardControl_;
+    std::shared_ptr<KeyboardDisconnectCallback> keyboardDisconnectCallback_;
+    QAction *keyboardControlAction_ = nullptr;
+    QLabel *hudKeyboardControl_ = nullptr;
+    QString keyboardControlNotice_;
+    bool keyboardControlUiActive_ = false;
+    QElapsedTimer keyboardCloseAge_;
+    bool keyboardCloseRetryScheduled_ = false;
     std::unique_ptr<rm2027::VideoReceiver> video_;
     QLabel *connection_ = nullptr, *scoreRed_ = nullptr, *scoreBlue_ = nullptr, *alert_ = nullptr;
     QLabel *round_ = nullptr, *clock_ = nullptr, *baseRed_ = nullptr, *baseBlue_ = nullptr, *economy_ = nullptr;

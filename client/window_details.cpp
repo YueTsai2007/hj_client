@@ -39,6 +39,7 @@ void Window::showDetails() {
     if (detailsPanel_->isVisible()) {
         detailsPanel_->hide();
     } else {
+        stopKeyboardControl(QStringLiteral("消息详情面板已打开"));
         detailsPanel_->move((width() - detailsPanel_->width()) / 2, (height() - detailsPanel_->height()) / 2);
         detailsPanel_->show();
         detailsPanel_->raise();

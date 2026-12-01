@@ -2,6 +2,7 @@
 #include "window_helpers.h"
 #include "field.h"
 #include "combat_view.h"
+#include "keyboard_control.h"
 #include "brand.h"
 #include "map.h"
 #include "video_view.h"
@@ -65,11 +66,18 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     opt.subscribeAllDownlink = true;
     opt.logMessages = false;
     client_ = std::make_unique<rm2027::Client>(opt);
+    keyboardControl_ = std::make_unique<KeyboardControl>(*client_);
+    keyboardDisconnectCallback_ = std::make_shared<KeyboardDisconnectCallback>();
+    keyboardDisconnectCallback_->control = keyboardControl_.get();
     QPointer<Window> self(this);
     client_->onAny([self](std::unique_ptr<rm2027::Message> message) {
         if (self) self->recordMessage(std::move(message));
     });
-    client_->onConnectionChanged([self](bool connected) {
+    client_->onConnectionChanged([self, keyboard = keyboardDisconnectCallback_](bool connected) {
+        if (!connected) {
+            std::lock_guard<std::mutex> lock(keyboard->mutex);
+            if (keyboard->control) keyboard->control->disconnected();
+        }
         if (!self) return;
         const auto changedAt = monotonicMs();
         QMetaObject::invokeMethod(self, [self, connected, changedAt] {
@@ -83,6 +91,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->connection_->setProperty("up", connected);
             self->connection_->style()->unpolish(self->connection_); self->connection_->style()->polish(self->connection_);
             if (!connected) {
+                self->stopKeyboardControl(QStringLiteral("裁判链路已断开"));
                 self->maxHealthAt_.fill(-1);
                 self->health_.clear();
                 self->scoreRed_->setText("--"); self->scoreBlue_->setText("--"); self->clock_->setText("--:--");
@@ -99,6 +108,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 self->positionAge_.invalidate(); self->radarAge_.invalidate();
                 self->refreshSummary();
             }
+            self->updateKeyboardControl();
             self->updateAlert();
         }, Qt::QueuedConnection);
     });
@@ -248,7 +258,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         if (combatVideo_) combatVideo_->setPlaceholder(QStringLiteral("图传启动失败"));
     }
     timer_ = new QTimer(this);
-    connect(timer_, &QTimer::timeout, this, &Window::updateVideo);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        updateVideo();
+        updateKeyboardControl();
+    });
     timer_->start(33);
     auto *summaryTimer = new QTimer(this);
     connect(summaryTimer, &QTimer::timeout, this, [this] { markStale(); refreshSummary(); updateAlert(); });

@@ -2,6 +2,7 @@
 #include "window_helpers.h"
 #include "floating_panel.h"
 #include "combat_view.h"
+#include "keyboard_control.h"
 #include "map.h"
 #include "brand.h"
 #include "video_view.h"
@@ -44,6 +45,9 @@
 #include <QVBoxLayout>
 
 namespace {
+constexpr int kKeyboardVideoMaxAgeMs = 500;
+constexpr int kKeyboardCloseTimeoutMs = 100;
+
 class ModuleTitle final : public QLabel {
 public:
     explicit ModuleTitle(const QString &title) : QLabel(title) {
@@ -221,6 +225,14 @@ Window::Window(const QString &host, quint16 port, const QString &id, quint16 vid
 }
 Window::~Window() {
     if (timer_) timer_->stop();
+    if (client_) client_->onConnectionChanged({});
+    if (keyboardDisconnectCallback_) {
+        // Paho 线程可能已经复制了回调，先等该回调退出再销毁控制对象。
+        std::lock_guard<std::mutex> lock(keyboardDisconnectCallback_->mutex);
+        keyboardDisconnectCallback_->control = nullptr;
+    }
+    stopKeyboardControl();
+    keyboardControl_.reset();
     if (client_) client_->stop();
     if (video_) video_->stop();
 }
@@ -321,6 +333,12 @@ void Window::setupUi() {
     auto *toolbar = addToolBar(QStringLiteral("窗口布局"));
     toolbar->setObjectName("layoutToolbar");
     toolbar->setMovable(false);
+    keyboardControlAction_ = toolbar->addAction(QStringLiteral("启用自定义键鼠"));
+    keyboardControlAction_->setObjectName("keyboardControlAction");
+    keyboardControlAction_->setEnabled(false);
+    if (auto *button = toolbar->widgetForAction(keyboardControlAction_))
+        button->setFocusPolicy(Qt::NoFocus);
+    connect(keyboardControlAction_, &QAction::triggered, this, &Window::enableKeyboardControl);
     auto *switchView = toolbar->addAction(QStringLiteral("图传 / 地图  F2"));
     switchView->setShortcut(QKeySequence(Qt::Key_F2));
     switchView->setAutoRepeat(false);
@@ -361,6 +379,7 @@ void Window::setupUi() {
         if (modulePanelDock_->isVisible()) {
             modulePanelDock_->hide();
         } else {
+            stopKeyboardControl(QStringLiteral("状态检测面板已打开"));
             modulePanelDock_->move(qMax(20, width() - modulePanelDock_->width() - 40), 160);
             modulePanelDock_->show();
             modulePanelDock_->raise();
@@ -537,6 +556,14 @@ void Window::setupUi() {
     mainStack_->addWidget(dataPage_);
     mainStack_->setCurrentWidget(combat_);
     if (qEnvironmentVariableIntValue("HJ_START_DATA_VIEW") == 1) mainStack_->setCurrentWidget(dataPage_);
+    connect(mainStack_, &QStackedWidget::currentChanged, this, &Window::updateKeyboardControl);
+    connect(combat_->stack(), &QStackedWidget::currentChanged, this, &Window::updateKeyboardControl);
+    connect(qApp, &QApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive)
+            stopKeyboardControl(QStringLiteral("应用已离开前台"));
+        updateKeyboardControl();
+    });
+    updateKeyboardControl();
 }
 
 namespace {
@@ -561,6 +588,9 @@ void Window::buildCombatView() {
     auto *videoLayout = new QVBoxLayout(videoPage);
     videoLayout->setContentsMargins(0, 0, 0, 0);
     combatVideo_ = new VideoView;
+    combatVideo_->setObjectName("combatVideo");
+    combatVideo_->setFocusPolicy(Qt::StrongFocus);
+    combatVideo_->installEventFilter(this);
     videoLayout->addWidget(combatVideo_);
     stack->addWidget(videoPage);
 
@@ -714,6 +744,11 @@ void Window::buildCombatView() {
     hudFonts_.append({hudLink_, 12});
     linkLayout->addWidget(hudLink_);
     linkLayout->addStretch();
+    hudKeyboardControl_ = hudLabel(QStringLiteral("键鼠已启用 · Esc 停用"), 12, QColor("#7fe0a8"), linkCard);
+    hudFonts_.append({hudKeyboardControl_, 12});
+    hudKeyboardControl_->setObjectName("keyboardControlStatus");
+    hudKeyboardControl_->hide();
+    linkLayout->addWidget(hudKeyboardControl_);
 
     // 本机卡
     auto *selfCard = makeCard(QRect(36, 944, 430, 100));
@@ -1075,6 +1110,7 @@ void Window::toggleExchangePanel() {
         exchangePanel_->hide();
         return;
     }
+    stopKeyboardControl(QStringLiteral("兑换面板已打开"));
     updateExchangePanel();
     exchangePanel_->move((width() - exchangePanel_->width()) / 2, (height() - exchangePanel_->height()) / 2);
     exchangePanel_->show();
@@ -1149,8 +1185,14 @@ void Window::buildModulePanelDock() {
 }
 
 void Window::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_Escape && keyboardControlUiActive_) {
+        if (!event->isAutoRepeat()) stopKeyboardControl();
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape && isFullScreen()) {
-        showNormal();
+        if (!event->isAutoRepeat()) showNormal();
+        event->accept();
         return;
     }
     if (event->key() == Qt::Key_F11) {
@@ -1158,6 +1200,73 @@ void Window::keyPressEvent(QKeyEvent *event) {
         return;
     }
     QMainWindow::keyPressEvent(event);
+}
+
+bool Window::onCombatVideoPage() const {
+    return combatVideo_ && mainStack_->currentWidget() == combat_ &&
+           combat_->stack()->currentIndex() == 0;
+}
+
+QString Window::keyboardControlBlockReason() const {
+    if (!onCombatVideoPage()) return QStringLiteral("请切换到作战图传页");
+    if (!KeyboardControl::isSupported()) return QStringLiteral("当前桌面不支持相对鼠标输入");
+    if (keyboardCloseAge_.isValid() || !isVisible() || !isActiveWindow() || isMinimized() ||
+        QApplication::applicationState() != Qt::ApplicationActive)
+        return QStringLiteral("作战窗口未在前台");
+    if ((exchangePanel_ && exchangePanel_->isVisible()) ||
+        (modulePanelDock_ && modulePanelDock_->isVisible()) ||
+        (detailsPanel_ && detailsPanel_->isVisible()))
+        return QStringLiteral("请关闭浮动面板");
+    if (!client_ || !connected_ || !client_->isConnected()) return QStringLiteral("裁判链路未连接");
+    if (!video_ || !video_->running() || !frameAge_.isValid() || frameAge_.hasExpired(kKeyboardVideoMaxAgeMs))
+        return QStringLiteral("等待实时图传");
+    return {};
+}
+
+void Window::enableKeyboardControl() {
+    if (keyboardControlUiActive_ || !keyboardControl_ || !keyboardControlBlockReason().isEmpty()) return;
+
+    combatVideo_->setFocus(Qt::ShortcutFocusReason);
+    QString error;
+    if (!combatVideo_->hasFocus()) {
+        error = QStringLiteral("图传画面未获得焦点");
+    } else if (keyboardControl_->start(*combatVideo_, &error)) {
+        keyboardControlUiActive_ = true;
+    } else if (error.isEmpty()) {
+        error = QStringLiteral("无法启用键鼠控制");
+    }
+    keyboardControlNotice_ = error;
+    updateKeyboardControl();
+}
+
+void Window::stopKeyboardControl(const QString &notice) {
+    if (!keyboardControlUiActive_) return;
+    keyboardControlUiActive_ = false;
+    keyboardControl_->stop();
+    keyboardControlNotice_ = notice;
+    keyboardControlAction_->setText(QStringLiteral("启用自定义键鼠"));
+    hudKeyboardControl_->hide();
+}
+
+void Window::updateKeyboardControl() {
+    const QString blocked = keyboardControlBlockReason();
+    if (keyboardControlUiActive_) {
+        if (!blocked.isEmpty()) stopKeyboardControl(blocked);
+        else if (!combatVideo_->hasFocus()) stopKeyboardControl(QStringLiteral("图传画面已失去焦点"));
+        else if (!keyboardControl_->active()) stopKeyboardControl(QStringLiteral("键鼠会话已停止，请重新启用"));
+        else keyboardControl_->heartbeat();
+    }
+
+    const QString help = keyboardControlUiActive_
+        ? QStringLiteral("按 Esc 停止键鼠控制")
+        : QStringLiteral("确认官方选手端已停用键鼠后启用");
+    keyboardControlAction_->setVisible(onCombatVideoPage());
+    keyboardControlAction_->setEnabled(keyboardControl_ && blocked.isEmpty() && !keyboardControlUiActive_);
+    keyboardControlAction_->setText(keyboardControlUiActive_ ? QStringLiteral("操控中 · Esc 停用")
+                                                            : QStringLiteral("启用自定义键鼠"));
+    const QString notice = keyboardControlNotice_.isEmpty() ? help : keyboardControlNotice_;
+    keyboardControlAction_->setToolTip(blocked.isEmpty() ? notice : blocked);
+    hudKeyboardControl_->setVisible(keyboardControlUiActive_);
 }
 
 void Window::buildCompactPage() {
@@ -1262,6 +1371,35 @@ void Window::focusPrimaryView() {
 }
 
 bool Window::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == combatVideo_ && keyboardControlUiActive_) {
+        switch (event->type()) {
+        case QEvent::FocusOut:
+        case QEvent::Hide:
+        case QEvent::UngrabMouse:
+            stopKeyboardControl(QStringLiteral("图传画面已失去输入捕获"));
+            break;
+        case QEvent::ShortcutOverride:
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease: {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Escape && event->type() != QEvent::KeyRelease) {
+                if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) stopKeyboardControl();
+                event->accept();
+                return true;
+            }
+            const auto commandModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+            const bool isRelease = event->type() == QEvent::KeyRelease;
+            if (!KeyboardControl::handlesKey(key->key()) || (!isRelease && (key->modifiers() & commandModifiers))) break;
+            if (!key->isAutoRepeat()) {
+                if (isRelease) keyboardControl_->keyRelease(key->key());
+                else if (event->type() == QEvent::KeyPress) keyboardControl_->keyPress(key->key());
+            }
+            event->accept();
+            return true;
+        }
+        default: break;
+        }
+    }
     if (event->type() == QEvent::Resize) {
         const bool narrow = static_cast<QResizeEvent *>(event)->size().width() < 460;
         if (watched == detailsDock_) {
@@ -1270,6 +1408,13 @@ bool Window::eventFilter(QObject *watched, QEvent *event) {
         }
     }
     return QMainWindow::eventFilter(watched, event);
+}
+
+bool Window::event(QEvent *event) {
+    if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide ||
+        (event->type() == QEvent::WindowStateChange && isMinimized()))
+        stopKeyboardControl(QStringLiteral("作战窗口已离开前台"));
+    return QMainWindow::event(event);
 }
 
 Window::Role Window::roleOfId(uint number) {
@@ -1303,6 +1448,21 @@ bool Window::roleNeedsPanel() const {
 }
 
 void Window::closeEvent(QCloseEvent *event) {
+    if (!keyboardCloseAge_.isValid()) {
+        keyboardCloseAge_.start();
+        stopKeyboardControl();
+    }
+    if (keyboardControl_ && keyboardControl_->releasePending() && !keyboardCloseAge_.hasExpired(kKeyboardCloseTimeoutMs)) {
+        event->ignore();
+        if (!keyboardCloseRetryScheduled_) {
+            keyboardCloseRetryScheduled_ = true;
+            QTimer::singleShot(5, this, [this] {
+                keyboardCloseRetryScheduled_ = false;
+                close();
+            });
+        }
+        return;
+    }
     auto settings = preferences();
     settings.setValue("view/fullScreen", isFullScreen());
     QMainWindow::closeEvent(event);
