@@ -110,8 +110,8 @@ void VideoView::resizeEvent(QResizeEvent *event) {
 }
 
 void VideoView::rebuildBlurredBackdrop() {
-    const int bw = qBound(120, width() / 8, 260);
-    const int bh = qBound(68, height() / 8, 150);
+    const int bw = qBound(160, width() / 6, 320);
+    const int bh = qBound(90, height() / 6, 180);
     QImage sample(bw, bh, QImage::Format_ARGB32);
     sample.fill(ui_theme::kBgDeep);
     QPainter sp(&sample);
@@ -122,19 +122,37 @@ void VideoView::rebuildBlurredBackdrop() {
         sp.setRenderHint(QPainter::SmoothPixmapTransform);
         sp.drawImage(tgt, frame_);
     } else {
-        // 待机态环境微光底图（供液态玻璃折射）
-        QRadialGradient bg(QPointF(bw * 0.5, bh * 0.5), qMax(bw, bh) * 0.65);
-        bg.setColorAt(0.0, QColor(42, 58, 78, 255));
-        bg.setColorAt(0.55, QColor(14, 23, 36, 255));
-        bg.setColorAt(1.0, QColor(6, 10, 17, 255));
+        // 待机态多点环境微光底图（使无图传时各玻璃卡片也能呈现通透折射层次）
+        QRadialGradient bg(QPointF(bw * 0.5, bh * 0.48), qMax(bw, bh) * 0.68);
+        bg.setColorAt(0.0, QColor(44, 62, 86, 255));
+        bg.setColorAt(0.55, QColor(14, 24, 38, 255));
+        bg.setColorAt(1.0, QColor(5, 9, 16, 255));
         sp.fillRect(sample.rect(), bg);
-        QRadialGradient goldSpot(QPointF(bw * 0.14, bh * 0.14), bw * 0.25);
-        goldSpot.setColorAt(0.0, QColor(232, 163, 61, 80));
+
+        QRadialGradient goldSpot(QPointF(bw * 0.12, bh * 0.12), bw * 0.32);
+        goldSpot.setColorAt(0.0, QColor(232, 163, 61, 118));
+        goldSpot.setColorAt(0.55, QColor(232, 163, 61, 34));
         goldSpot.setColorAt(1.0, QColor(232, 163, 61, 0));
         sp.fillRect(sample.rect(), goldSpot);
+
+        QRadialGradient blueSpot(QPointF(bw * 0.88, bh * 0.14), bw * 0.30);
+        blueSpot.setColorAt(0.0, QColor(46, 168, 255, 108));
+        blueSpot.setColorAt(0.55, QColor(46, 168, 255, 28));
+        blueSpot.setColorAt(1.0, QColor(46, 168, 255, 0));
+        sp.fillRect(sample.rect(), blueSpot);
+
+        QRadialGradient lowGold(QPointF(bw * 0.18, bh * 0.88), bw * 0.28);
+        lowGold.setColorAt(0.0, QColor(255, 180, 75, 76));
+        lowGold.setColorAt(1.0, QColor(232, 163, 61, 0));
+        sp.fillRect(sample.rect(), lowGold);
+
+        QRadialGradient lowCyan(QPointF(bw * 0.84, bh * 0.86), bw * 0.28);
+        lowCyan.setColorAt(0.0, QColor(60, 232, 255, 72));
+        lowCyan.setColorAt(1.0, QColor(60, 232, 255, 0));
+        sp.fillRect(sample.rect(), lowCyan);
     }
     sp.end();
-    blurredBackdrop_ = ui_theme::fastBlur(sample, 4);
+    blurredBackdrop_ = ui_theme::fastBlur(sample, 3, 2);
     if (onBackdropUpdated_) onBackdropUpdated_();
 }
 

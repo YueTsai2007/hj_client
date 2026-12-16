@@ -31,7 +31,9 @@ QFrame *robotCard(QListWidget *list, int id, const QString &color, const QString
     auto *row = new QFrame;
     row->setObjectName("robotCard");
     row->setStyleSheet(QStringLiteral(
-        "QFrame#robotCard { background:rgba(29,38,50,145); border:1px solid #303d4e; border-radius:4px; }"));
+        "QFrame#robotCard { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,"
+        "stop:0 rgba(255,255,255,26),stop:1 rgba(18,30,46,120));"
+        "border:1px solid rgba(195,222,250,52);border-top-color:rgba(255,255,255,95);border-radius:9px; }"));
     auto *layout = new QVBoxLayout(row);
     layout->setContentsMargins(7, 3, 7, 3);
     layout->setSpacing(3);
@@ -59,7 +61,10 @@ void updateRobotCard(QWidget *row, const QString &color, const QString &status, 
     row->setToolTip(status);
     health->setAccessibleDescription(status);
     auto *bar = row->findChild<QProgressBar *>();
-    const QString style = QStringLiteral("QProgressBar {background:#263746;border:0;border-radius:3px;} QProgressBar::chunk {background:%1;}").arg(color);
+    const QString style = QStringLiteral(
+        "QProgressBar {background:rgba(255,255,255,26);border:0;border-radius:3px;}"
+        "QProgressBar::chunk {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 %2,stop:1 %1);border-radius:3px;}")
+        .arg(color, QColor(color).darker(135).name());
     if (bar->styleSheet() != style) bar->setStyleSheet(style);
     bar->setValue(qMax(0, percentage));
     bar->setVisible(percentage >= 0);

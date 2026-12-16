@@ -8,6 +8,7 @@ class QMouseEvent;
 class QPaintEvent;
 class QMoveEvent;
 class QResizeEvent;
+class GlassCanvas;
 class QShowEvent;
 class VideoView;
 
@@ -18,6 +19,7 @@ public:
     QVBoxLayout *body() const { return body_; }
     void setStatus(const QString &text, bool ok);
     void setBackdropSource(VideoView *source) { backdropSource_ = source; }
+    void setFallbackBackdrop(const GlassCanvas *canvas) { fallbackCanvas_ = canvas; }
     void showAnimated();
 
 protected:
@@ -38,4 +40,5 @@ private:
     bool constraining_ = false;
     QPoint dragOffset_;
     VideoView *backdropSource_ = nullptr;
+    const GlassCanvas *fallbackCanvas_ = nullptr;
 };

@@ -80,6 +80,11 @@ void Window::setupDetails() {
     messageDetails_ = new QPlainTextEdit(split);
     messageDetails_->setReadOnly(true);
     messageDetails_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    const QString glassListQss = QStringLiteral(
+        "background:rgba(12,20,32,125);border:1px solid rgba(190,220,250,48);"
+        "border-radius:10px;padding:4px;color:#eaf1f7;");
+    topics_->setStyleSheet(glassListQss);
+    messageDetails_->setStyleSheet(glassListQss);
     split->addWidget(topics_); split->addWidget(messageDetails_);
     split->setStretchFactor(0, 1); split->setStretchFactor(1, 2);
     layout->addWidget(split, 2);

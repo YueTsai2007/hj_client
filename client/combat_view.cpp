@@ -120,9 +120,16 @@ void HudCard::paintEvent(QPaintEvent *) {
     QPainterPath path;
     path.addRoundedRect(r, cut_, cut_);
 
-    const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
-    const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
-    const QPointF posInVp = QPointF(pos());
+    QImage backdrop;
+    QSizeF vpSize;
+    QPointF posInVp;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        nullptr,
+        QImage(),
+        backdrop, vpSize, posInVp);
     const QColor accent = accent_.isValid() ? accent_ : ui_theme::kGold;
 
     ui_theme::drawLiquidGlass(painter, path, r, backdrop, vpSize, posInVp, accent, alpha_);
@@ -252,10 +259,18 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
     shape.addPolygon(poly);
     shape.closeSubpath();
 
-    // 1. 整体液态玻璃折射底盘
-    const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
-    const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
-    ui_theme::drawLiquidGlass(p, shape, r, backdrop, vpSize, QPointF(pos()), accent_, 144);
+    // 1. 整体液态玻璃折射底盘（支持作战视图图传与数据视图环境光画布）
+    QImage backdrop;
+    QSizeF vpSize;
+    QPointF posInVp;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        fallbackCanvas_,
+        fallbackCanvas_ ? fallbackCanvas_->blurredBackdrop() : QImage(),
+        backdrop, vpSize, posInVp);
+    ui_theme::drawLiquidGlass(p, shape, r, backdrop, vpSize, posInVp, accent_, 112);
 
     // 2. 划分「内嵌徽标翼区」与「精密血条主区」
     const bool compact = r.width() < 475;
@@ -413,9 +428,9 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
         const qreal x1 = x0 + segW;
         const QPainterPath segPath = makeSkewPath(x0, x1);
 
-        // 凹槽深色玻璃底 + 极细内边框
-        p.fillPath(segPath, QColor(5, 10, 18, 175));
-        p.strokePath(segPath, QPen(QColor(180, 210, 240, 42), 0.8));
+        // 凹槽深色玻璃底 + 极细冰透内边框
+        p.fillPath(segPath, QColor(6, 12, 22, 140));
+        p.strokePath(segPath, QPen(QColor(210, 232, 255, 58), 0.9));
 
         if (!valid_) continue;
         const qreal segStart = logicalIdx / qreal(segments);
@@ -632,11 +647,18 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
-    const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
+    QImage backdrop;
+    QSizeF vpSize;
+    QPointF posInVp;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        nullptr,
+        QImage(),
+        backdrop, vpSize, posInVp);
     const qreal rowH = qMax(27.0, 31.0 * scale_);
     const qreal gap = qMax(4.0, 6.0 * scale_);
-    const qreal cut = qMax(5.0, 7.0 * scale_);
     qreal y = height();
 
     auto drawPill = [&](const QString &prefix, const QString &body, const QColor &accent, qreal opacity) {
@@ -646,18 +668,22 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
         p.save();
         p.setOpacity(opacity);
 
-        const QPainterPath path = ui_theme::chamferedRect(r, cut);
-        ui_theme::drawLiquidGlass(p, path, r, backdrop, vpSize, QPointF(pos()), accent, 148);
+        QPainterPath path;
+        const qreal pillRad = rowH * 0.36;
+        path.addRoundedRect(r, pillRad, pillRad);
+        ui_theme::drawLiquidGlass(p, path, r, backdrop, vpSize, posInVp, accent, 108);
 
-        // 左侧语义霓虹竖条
-        p.fillRect(QRectF(r.left() + 1.5, r.top() + 3.5, 3.0, r.height() - 7.0), accent);
+        // 左侧圆润语义发光竖条
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent);
+        p.drawRoundedRect(QRectF(r.left() + 6.0, r.top() + 5.0, 3.0, r.height() - 10.0), 1.5, 1.5);
 
         QFont f = p.font();
         f.setPixelSize(qMax(13, qRound(15.0 * scale_)));
         f.setBold(true);
         p.setFont(f);
         p.setPen(accent.lighter(125));
-        const QRectF prefixRect(r.left() + 12.0 * scale_, r.top(), qMax(72.0, 85.0 * scale_), r.height());
+        const QRectF prefixRect(r.left() + 15.0 * qMax(0.85, scale_), r.top(), qMax(72.0, 85.0 * scale_), r.height());
         p.drawText(prefixRect, Qt::AlignVCenter | Qt::AlignLeft, prefix);
 
         f.setBold(false);
@@ -782,21 +808,19 @@ void ModuleStrip::paintEvent(QPaintEvent *) {
         const int st = states_[static_cast<size_t>(i)];
         QColor bg, border, txt;
         if (st == 1) {
-            bg = QColor(92, 230, 160, 26);
-            border = QColor(92, 230, 160, 110);
-            txt = QColor(145, 240, 190, 215);
+            bg = QColor(92, 230, 160, 44);
+            border = QColor(92, 230, 160, 138);
+            txt = QColor(168, 248, 206, 230);
         } else if (st == 0) {
-            bg = QColor(255, 70, 85, blinkOn_ ? 145 : 65);
-            border = QColor(255, 70, 85, 235);
-            txt = QColor(255, 240, 242, 255);
+            bg = QColor(255, 70, 85, blinkOn_ ? 160 : 75);
+            border = QColor(255, 95, 110, 240);
+            txt = QColor(255, 242, 244, 255);
         } else {
-            bg = QColor(255, 255, 255, 14);
-            border = QColor(154, 186, 218, 45);
-            txt = QColor(125, 145, 165, 175);
+            bg = QColor(255, 255, 255, 22);
+            border = QColor(185, 214, 242, 68);
+            txt = QColor(148, 168, 188, 195);
         }
-        p.setPen(QPen(border, 0.9));
-        p.setBrush(bg);
-        p.drawRoundedRect(cell, 3.0, 3.0);
+        ui_theme::drawGlassPill(p, cell, 5.0, bg, border, true);
         p.setPen(txt);
         p.drawText(cell, Qt::AlignCenter, QString::fromUtf8(labels[i]));
     }

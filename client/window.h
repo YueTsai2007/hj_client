@@ -26,6 +26,7 @@ class VignetteOverlay;
 class ModuleStrip;
 class FloatingPanel;
 class Crosshair;
+class GlassCanvas;
 class LogoBadge;
 class QTimer;
 class QSettings;
@@ -159,6 +160,7 @@ private:
     QAction *crosshairAction_ = nullptr;
     QStackedWidget *mainStack_ = nullptr;
     QWidget *dataPage_ = nullptr;
+    GlassCanvas *dataCanvas_ = nullptr;
     Map *mapHud_ = nullptr;
     VideoView *combatVideo_ = nullptr;
     HudCard *hudBrandCard_ = nullptr;

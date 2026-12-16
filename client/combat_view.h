@@ -10,6 +10,7 @@
 #include <array>
 #include <functional>
 
+class GlassCanvas;
 class QStackedWidget;
 class QTimer;
 class QVariantAnimation;
@@ -52,7 +53,7 @@ private:
     qreal hpRatio_ = -1.0;
 };
 
-// 液态玻璃斜切角战术卡片（HUD 容器）：实时折射模糊 + 曲面反光 + 双层镜面描边 + L 型角标。
+// 液态玻璃圆角战术卡片（HUD 容器）：实时折射模糊 + 曲面反光 + 双层菲涅尔描边。
 class HudCard : public QWidget {
 public:
     explicit HudCard(QWidget *parent = nullptr);
@@ -66,8 +67,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    qreal cut_ = 10.0;
-    int alpha_ = 138;
+    qreal cut_ = 14.0;
+    int alpha_ = 108;
     QColor accent_;
     bool watermark_ = false;
     VideoView *backdropSource_ = nullptr;
@@ -84,6 +85,7 @@ public:
     void setStatusBadge(const QString &topText, const QString &bottomText);
     void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
     void setBackdropSource(VideoView *source) { backdropSource_ = source; }
+    void setFallbackBackdrop(const GlassCanvas *canvas) { fallbackCanvas_ = canvas; }
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -105,6 +107,7 @@ private:
     QVariantAnimation *valueAnim_ = nullptr;
     QVariantAnimation *trailAnim_ = nullptr;
     VideoView *backdropSource_ = nullptr;
+    const GlassCanvas *fallbackCanvas_ = nullptr;
 };
 
 // 竞技级斜切残影进度条：平滑插值 + 掉血白色/金色延迟尾迹 + 末端微光。

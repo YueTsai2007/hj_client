@@ -15,7 +15,7 @@ public:
     bool hasFrame() const { return !frame_.isNull(); }
     bool fillMode() const { return fillMode_; }
 
-    // 共享给液态玻璃悬浮层的 1/8 分辨率模糊底图
+    // 共享给液态玻璃悬浮层的 1/6 分辨率模糊底图
     const QImage &blurredBackdrop() const { return blurredBackdrop_; }
     double videoFps() const { return fps_; }
     void setBackdropUpdatedHandler(std::function<void()> cb) { onBackdropUpdated_ = std::move(cb); }

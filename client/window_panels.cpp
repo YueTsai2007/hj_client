@@ -19,7 +19,7 @@ void Window::buildExchangePanel() {
     panel->setBackdropSource(combatVideo_);
     exchangePanel_ = panel;
     panel->hide();
-    panel->resize(520, 390);
+    panel->resize(520, 445);
 
     auto *layout = panel->body();
     layout->setContentsMargins(4, 0, 4, 0);
@@ -50,8 +50,10 @@ void Window::buildExchangePanel() {
     exchangeQty_->setSingleStep(10);
     exchangeQty_->setValue(100);
     exchangeQty_->setSuffix(QStringLiteral(" 发"));
-    exchangeQty_->setStyleSheet(QStringLiteral("QSpinBox{background:#131c26;color:#eaf1f7;border:1px solid #3a4656;"
-                                               "border-radius:6px;padding:4px 8px;font-size:14px;}"));
+    exchangeQty_->setStyleSheet(QStringLiteral(
+        "QSpinBox{background:rgba(255,255,255,20);color:#eaf1f7;border:1px solid rgba(195,222,250,72);"
+        "border-radius:9px;padding:5px 10px;font-size:14px;}"
+        "QSpinBox:hover,QSpinBox:focus{border-color:#ffc971;background:rgba(255,255,255,30);}"));
     qtyRow->addWidget(qtyLabel);
     qtyRow->addWidget(exchangeQty_, 1);
     layout->addLayout(qtyRow);
@@ -61,9 +63,9 @@ void Window::buildExchangePanel() {
     for (int preset : {50, 100, 200}) {
         auto *btn = new QPushButton(QStringLiteral("+%1 发").arg(preset), panel);
         btn->setStyleSheet(QStringLiteral(
-            "QPushButton{background:rgba(232,163,61,32);color:#ffc971;border:1px solid rgba(232,163,61,130);"
-            "border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;}"
-            "QPushButton:hover{background:rgba(232,163,61,72);}"));
+            "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,34),stop:1 rgba(232,163,61,42));"
+            "color:#ffc971;border:1px solid rgba(255,201,113,120);border-radius:9px;padding:5px 12px;font-size:12px;font-weight:700;}"
+            "QPushButton:hover{background:rgba(232,163,61,88);border-color:#ffd9a0;}"));
         connect(btn, &QPushButton::clicked, this, [this, preset] {
             if (exchangeQty_) exchangeQty_->setValue(preset);
         });
@@ -84,15 +86,21 @@ void Window::buildExchangePanel() {
     auto *buttons = new QHBoxLayout;
     auto *close = new QPushButton(QStringLiteral("关闭"), exchangePanel_);
     auto *send = new QPushButton(QStringLiteral("发送兑换"), exchangePanel_);
-    send->setStyleSheet(QStringLiteral("QPushButton{background:#e8a33d;color:#1a1206;font-weight:700;"
-                                       "border:none;border-radius:7px;padding:8px 18px;}"));
-    close->setStyleSheet(QStringLiteral("QPushButton{background:#131c26;color:#eaf1f7;border:1px solid #3a4656;"
-                                        "border-radius:7px;padding:8px 18px;}"));
+    send->setStyleSheet(QStringLiteral(
+        "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffd58a,stop:1 #e8a33d);"
+        "color:#1a1206;font-weight:700;border:1px solid rgba(255,255,255,160);border-radius:10px;padding:8px 20px;}"
+        "QPushButton:hover{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffe2ad,stop:1 #ffc971);}"));
+    close->setStyleSheet(QStringLiteral(
+        "QPushButton{background:rgba(255,255,255,18);color:#eaf1f7;border:1px solid rgba(195,222,250,65);"
+        "border-radius:10px;padding:8px 18px;}"
+        "QPushButton:hover{background:rgba(255,255,255,34);border-color:rgba(255,255,255,115);}"));
     connect(close, &QPushButton::clicked, exchangePanel_, &QWidget::hide);
     connect(send, &QPushButton::clicked, this, &Window::sendExchange);
     auto *respawn = new QPushButton(QStringLiteral("立即买活"), exchangePanel_);
-    respawn->setStyleSheet(QStringLiteral("QPushButton{background:#2b3a4d;color:#ffd9a0;border:1px solid #4a5c70;"
-                                          "border-radius:7px;padding:8px 14px;}"));
+    respawn->setStyleSheet(QStringLiteral(
+        "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,28),stop:1 rgba(43,58,77,150));"
+        "color:#ffd9a0;border:1px solid rgba(232,163,61,110);border-radius:10px;padding:8px 14px;}"
+        "QPushButton:hover{background:rgba(232,163,61,68);border-color:#ffc971;}"));
     connect(respawn, &QPushButton::clicked, this, &Window::sendRespawn);
     buttons->addWidget(respawn);
     buttons->addStretch();

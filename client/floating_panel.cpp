@@ -92,10 +92,20 @@ FloatingPanel::FloatingPanel(const QString &title, QWidget *parent) : QFrame(par
     auto *scroll = new QScrollArea(this);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
-    scroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;border:none;}"));
+    scroll->setAttribute(Qt::WA_TranslucentBackground, true);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea{background:transparent;border:none;}"
+        "QScrollBar:vertical{background:transparent;width:6px;}"
+        "QScrollBar::handle:vertical{background:rgba(255,201,113,120);border-radius:3px;min-height:20px;}"
+        "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"));
     scroll->viewport()->setAutoFillBackground(false);
+    scroll->viewport()->setAttribute(Qt::WA_TranslucentBackground, true);
+    scroll->viewport()->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *bodyWidget = new QWidget;
+    bodyWidget->setObjectName("floatingBody");
     bodyWidget->setAutoFillBackground(false);
+    bodyWidget->setAttribute(Qt::WA_TranslucentBackground, true);
+    bodyWidget->setStyleSheet(QStringLiteral("QWidget#floatingBody{background:transparent;}"));
     body_ = new QVBoxLayout(bodyWidget);
     body_->setContentsMargins(0, 0, 0, 0);
     body_->setSpacing(8);
@@ -135,21 +145,37 @@ void FloatingPanel::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
-    const QPainterPath path = ui_theme::chamferedRect(r, 14.0);
+    QPainterPath path;
+    path.addRoundedRect(r, 16.0, 16.0);
 
-    const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
-    const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
-    ui_theme::drawLiquidGlass(p, path, r, backdrop, vpSize, QPointF(pos()), ui_theme::kGold, 190);
+    QImage backdrop;
+    QSizeF vpSize;
+    QPointF posInVp;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        fallbackCanvas_,
+        fallbackCanvas_ ? fallbackCanvas_->blurredBackdrop() : QImage(),
+        backdrop, vpSize, posInVp);
+    ui_theme::drawLiquidGlass(p, path, r, backdrop, vpSize, posInVp, ui_theme::kGold, 134);
 
     p.save();
     p.setClipPath(path);
     const int wm = qBound(80, qMin(width(), height()) / 2, 170);
-    p.setOpacity(0.06);
+    p.setOpacity(0.055);
     p.drawPixmap(QPointF(r.right() - wm * 0.8, r.bottom() - wm * 0.8),
                  brand::logo(wm, devicePixelRatioF()));
     p.restore();
 
-    ui_theme::drawCornerBrackets(p, r, 12.0, ui_theme::kGoldLight, 1.8);
+    // 标题栏下方柔和玻璃高光分隔线
+    QLinearGradient sep(r.left() + 14.0, 0, r.right() - 14.0, 0);
+    sep.setColorAt(0.0, QColor(255, 255, 255, 0));
+    sep.setColorAt(0.22, QColor(255, 255, 255, 68));
+    sep.setColorAt(0.55, QColor(232, 163, 61, 105));
+    sep.setColorAt(1.0, QColor(255, 255, 255, 0));
+    p.setPen(QPen(QBrush(sep), 1.0));
+    p.drawLine(QPointF(r.left() + 14.0, 46.0), QPointF(r.right() - 14.0, 46.0));
 }
 
 void FloatingPanel::setStatus(const QString &text, bool ok) {

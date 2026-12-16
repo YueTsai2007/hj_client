@@ -29,6 +29,13 @@
 
 namespace {
 class WatermarkedList final : public QListWidget {
+public:
+    explicit WatermarkedList(QWidget *parent = nullptr) : QListWidget(parent) {
+        setFrameShape(QFrame::NoFrame);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        viewport()->setAutoFillBackground(false);
+    }
+
 protected:
     void scrollContentsBy(int dx, int dy) override {
         QListWidget::scrollContentsBy(dx, dy);
@@ -79,7 +86,8 @@ QFrame *panel(const QString &title, QVBoxLayout *&layout, const char *name = "pa
 void Window::setupUi() {
     setWindowTitle(QStringLiteral("悍匠 · 战场终端 · %1").arg(roleLabel()));
     setMinimumSize(780, 520);
-    auto *shell = new QWidget;
+    auto *shell = new GlassCanvas;
+    dataCanvas_ = shell;
     dataPage_ = shell;
     mainStack_ = new QStackedWidget;
     setCentralWidget(mainStack_);
@@ -175,8 +183,10 @@ void Window::setupUi() {
     topBar_->setObjectName("topBar");
     topBar_->setTextFormat(Qt::RichText);
     topBar_->setStyleSheet(QStringLiteral(
-        "QLabel#topBar{background:#111a24;border:1px solid #2b3644;border-radius:6px;"
-        "padding:3px 12px;color:#eaf1f7;font-size:15px;}"));
+        "QLabel#topBar{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,"
+        "stop:0 rgba(255,255,255,26),stop:1 rgba(12,22,36,155));"
+        "border:1px solid rgba(200,225,250,64);border-top-color:rgba(255,255,255,115);"
+        "border-radius:10px;padding:4px 14px;color:#eaf1f7;font-size:15px;}"));
     shellLayout->insertWidget(1, topBar_);
     toolbar_ = addToolBar(QStringLiteral("窗口布局"));
     auto *toolbar = toolbar_;
@@ -332,9 +342,10 @@ void Window::setupUi() {
     analysis_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     auto *analysisScroll = new QScrollArea;
     analysisScroll->setFrameShape(QFrame::NoFrame);
-    analysisScroll->setStyleSheet(QStringLiteral("QScrollArea{background:#171d26;border:none;}"));
-    analysisScroll->viewport()->setStyleSheet(QStringLiteral("background:#171d26;"));
-    analysis_->setStyleSheet(QStringLiteral("background:#171d26;"));
+    analysisScroll->viewport()->setAutoFillBackground(false);
+    analysisScroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;border:none;}"));
+    analysisScroll->viewport()->setStyleSheet(QStringLiteral("background:transparent;"));
+    analysis_->setStyleSheet(QStringLiteral("background:transparent;"));
     analysisScroll->setWidgetResizable(true);
     analysisScroll->setMinimumHeight(60);
     analysis_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -377,18 +388,22 @@ void Window::setupUi() {
     auto *hudPanel = panel(QStringLiteral("双方机器人"), hudLayout);
     auto *teams = new QHBoxLayout;
     teams->setSpacing(8);
-    const auto teamColumn = [teams](QListWidget *list, const QString &title, const char *name) {
+    const auto teamColumn = [teams, this](QListWidget *list, const QString &title, const char *name, bool ally) {
         auto *frame = new GoldFrame;
         frame->setObjectName(name);
+        frame->setGlassRadius(10.0);
+        frame->setGlassAlpha(86);
+        const bool isBlue = ownSide_ == 1 ? ally : !ally;
+        if (ownSide_ >= 0) frame->setAccent(isBlue ? ui_theme::kBlue : ui_theme::kRed);
         auto *column = new QVBoxLayout(frame);
-        column->setContentsMargins(5, 5, 5, 5);
+        column->setContentsMargins(6, 6, 6, 6);
         column->setSpacing(4);
         column->addWidget(label(title, "caption"));
         column->addWidget(list, 1);
         teams->addWidget(frame, 1);
     };
-    teamColumn(ally_, QStringLiteral("我方"), "allyPanel");
-    teamColumn(enemy_, QStringLiteral("对方"), "enemyPanel");
+    teamColumn(ally_, QStringLiteral("我方"), "allyPanel", true);
+    teamColumn(enemy_, QStringLiteral("对方"), "enemyPanel", false);
     hudLayout->addLayout(teams, 1);
     allyModule_ = addModule("hud", QStringLiteral("双方机器人"), hudPanel);
     analysisModule_ = addModule("analysis", QStringLiteral("即时战术数据"), analysisPanel);
@@ -404,6 +419,7 @@ void Window::setupUi() {
     shellLayout->addWidget(localPanel);
 
     metricsPage_ = panel(QStringLiteral("场地与设备"), metricsLayout);
+    if (auto *gf = dynamic_cast<GoldFrame *>(metricsPage_)) gf->setGlassAlpha(92);
     economy_ = label(QStringLiteral("剩余经济：等待数据"), "caption");
     damage_ = label(QStringLiteral("累计伤害：等待数据"), "caption");
     situation_ = new QListWidget;
@@ -437,38 +453,70 @@ void Window::setupUi() {
     });
 
     setStyleSheet(R"(
-        QWidget { color:#e5ebf2; font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:16px; }
-        QMainWindow, QToolBar { background:#0b1017; }
-        QToolBar { border:none; spacing:4px; padding:3px; }
-        QToolButton { font-size:14px; padding:5px 9px; border:none; border-radius:4px; }
+        QWidget { color:#eaf1f7; font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:16px; }
+        QMainWindow { background:#050911; }
+        QToolBar {
+            background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(22,34,52,215),stop:1 rgba(10,16,26,205));
+            border:none; border-bottom:1px solid rgba(200,225,250,55); spacing:6px; padding:4px 6px;
+        }
+        QToolButton {
+            font-size:14px; padding:5px 11px; border:1px solid rgba(200,225,250,42);
+            border-radius:8px; background:rgba(255,255,255,14);
+        }
         QToolButton::menu-indicator { width:0; }
-        QMenu, QWidget#localStrip { background:#141c26; border:1px solid #29384a; }
-        QMenu::item { padding:8px 18px; }
-        QLabel#moduleTitle { background:#192431; color:#dae6f3; font-weight:bold; padding:4px 10px; border-left:3px solid #e8a33d; }
+        QToolButton:hover, QPushButton:hover {
+            background:rgba(255,255,255,30); border-color:rgba(255,201,113,150);
+        }
+        QToolButton:checked { background:rgba(232,163,61,55); border:1px solid #ffd18b; color:#ffe0a3; }
+        QMenu {
+            background:rgba(12,20,32,232); border:1px solid rgba(200,225,250,75);
+            border-radius:10px; padding:6px;
+        }
+        QMenu::item { padding:8px 18px; border-radius:6px; }
+        QMenu::item:selected { background:rgba(232,163,61,72); color:#fff4dc; }
+        QWidget#localStrip {
+            background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,24),stop:1 rgba(12,22,36,155));
+            border:1px solid rgba(200,225,250,60); border-top-color:rgba(255,255,255,110);
+            border-radius:10px;
+        }
+        QLabel#moduleTitle {
+            background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,28),stop:1 rgba(18,28,44,165));
+            color:#eef5fc; font-weight:bold; padding:5px 12px;
+            border:1px solid rgba(200,225,250,54); border-left:3px solid #e8a33d; border-radius:9px;
+        }
         QSplitter#workspace::handle, QSplitter#moduleSidebar::handle,
-        QSplitter#primaryColumn::handle, QSplitter#bottomRow::handle { background:#101822; border-radius:3px; }
+        QSplitter#primaryColumn::handle, QSplitter#bottomRow::handle { background:rgba(200,225,250,22); border-radius:4px; }
         QSplitter#workspace::handle:hover, QSplitter#moduleSidebar::handle:hover,
-        QSplitter#primaryColumn::handle:hover, QSplitter#bottomRow::handle:hover { background:#cd994d; }
-        QMenu::item:selected, QToolButton:hover { background:#323e50; }
-        QToolButton:checked { background:#2c3a4a; border:1px solid #ffd18b; color:#ffe0a3; }
-        QFrame#panel, QFrame#allyPanel, QFrame#enemyPanel { background:#111a24; border:1px solid #243141; border-radius:5px; }
-        QFrame#goldRule { background:#323c48; border:none; }
-        QLabel#caption { color:#b8c4d1; font-size:14px; }
+        QSplitter#primaryColumn::handle:hover, QSplitter#bottomRow::handle:hover { background:rgba(232,163,61,165); }
+        QFrame#panel, QFrame#allyPanel, QFrame#enemyPanel { background:transparent; border:none; }
+        QFrame#goldRule { background:rgba(200,225,250,48); border:none; }
+        QLabel#caption { color:#b8c7d8; font-size:14px; }
         QLabel#brand, QLabel#panelTitle { font-weight:700; }
         QLabel#brand, QLabel#clock { color:#ffd18b; }
         QLabel#redScore, QLabel#baseRed { color:#ff7e8b; }
         QLabel#blueScore, QLabel#baseBlue { color:#78bbff; }
         QLabel#clock, QLabel#redScore, QLabel#blueScore { font-size:38px; font-weight:700; min-width:75px; }
         QLabel#baseRed, QLabel#baseBlue, QLabel#localValue { font-size:20px; font-weight:700; }
-        QLabel#alert { background:#342719; color:#ffe0a3; padding:2px 10px; font-size:14px; border-radius:5px; }
-        QLabel#alert[ok="true"] { background:#1b2927; color:#badbd1; }
-        QPushButton { background:#242d39; border:1px solid #424e60; border-radius:5px; padding:5px 12px; }
-        QPushButton:hover { background:#323e50; }
+        QLabel#alert {
+            background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(232,163,61,62),stop:1 rgba(45,32,16,135));
+            color:#ffe0a3; padding:3px 12px; font-size:14px;
+            border:1px solid rgba(255,201,113,110); border-radius:9px;
+        }
+        QLabel#alert[ok="true"] {
+            background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(92,230,160,42),stop:1 rgba(18,38,34,135));
+            color:#c5f3dc; border-color:rgba(92,230,160,100);
+        }
+        QPushButton {
+            background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,28),stop:1 rgba(28,40,58,165));
+            border:1px solid rgba(200,225,250,65); border-radius:9px; padding:5px 13px;
+        }
         QPushButton:focus, QComboBox:focus { border:1px solid #ffd18b; }
-        QListWidget, QPlainTextEdit { background:#111720; border:1px solid #303946; }
+        QListWidget { background:transparent; border:none; }
+        QPlainTextEdit { background:rgba(10,16,26,175); border:1px solid rgba(200,225,250,55); border-radius:9px; }
         QListWidget::item { padding:2px; }
-        QScrollBar:vertical { background:#111720; width:8px; }
-        QScrollBar::handle:vertical { background:#526376; border-radius:3px; min-height:22px; }
+        QScrollBar:vertical { background:transparent; width:8px; }
+        QScrollBar::handle:vertical { background:rgba(200,225,250,75); border-radius:4px; min-height:22px; }
+        QScrollBar::handle:vertical:hover { background:rgba(232,163,61,160); }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
     )");
     resize(1366, 768);
@@ -478,6 +526,16 @@ void Window::setupUi() {
     buildCombatView();
     buildExchangePanel();
     buildModulePanelDock();
+    if (baseRedBar_) baseRedBar_->setFallbackBackdrop(dataCanvas_);
+    if (baseBlueBar_) baseBlueBar_->setFallbackBackdrop(dataCanvas_);
+    if (detailsPanel_) {
+        detailsPanel_->setBackdropSource(combatVideo_);
+        detailsPanel_->setFallbackBackdrop(dataCanvas_);
+    }
+    if (auto *fp = dynamic_cast<FloatingPanel *>(exchangePanel_))
+        fp->setFallbackBackdrop(dataCanvas_);
+    if (modulePanelDock_)
+        modulePanelDock_->setFallbackBackdrop(dataCanvas_);
     mainStack_->addWidget(combat_);
     mainStack_->addWidget(dataPage_);
     applyDefaultLayout();

@@ -44,7 +44,8 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override {
         auto *title = dynamic_cast<ModuleTitle *>(event->source());
         if (!title || !canDrop(title->parentWidget())) return;
-        setStyleSheet(QStringLiteral("background:#745127;"));
+        setStyleSheet(QStringLiteral(
+            "background:rgba(232,163,61,115);border:1px solid #ffc971;border-radius:9px;color:#fff4dc;"));
         event->acceptProposedAction();
     }
     void dragLeaveEvent(QDragLeaveEvent *) override { setStyleSheet({}); }

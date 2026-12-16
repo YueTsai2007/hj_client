@@ -85,7 +85,7 @@ void Window::buildCombatView() {
     hudEnemyBigBar_->setBackdropSource(combatVideo_);
 
     // 局次与阶段在上，比分与时间在下。
-    hudClockCard_ = makeCard(ui_theme::kGold, false, 156);
+    hudClockCard_ = makeCard(ui_theme::kGold, false, 126);
     auto *clockLayout = new QGridLayout(hudClockCard_);
     clockLayout->setContentsMargins(6, 2, 6, 2);
     clockLayout->setSpacing(0);
@@ -107,7 +107,7 @@ void Window::buildCombatView() {
     clockLayout->setColumnStretch(2, 1);
 
     // 3. 顶部中央下方：液态玻璃战局经济/控制度/伤害/买活微条（高密度信息直显，免切 F3）
-    hudTacticalStripCard_ = makeCard(ui_theme::kGold, false, 128);
+    hudTacticalStripCard_ = makeCard(ui_theme::kGold, false, 104);
     auto *stripLayout = new QHBoxLayout(hudTacticalStripCard_);
     stripLayout->setContentsMargins(14, 0, 14, 0);
     hudTacticalStrip_ = hudLabel(QStringLiteral("经济 --  ·  科技 --  ·  控制度 -- : --  ·  伤害 -- : --  ·  买活 --"), 11, primary, hudTacticalStripCard_);
@@ -120,7 +120,7 @@ void Window::buildCombatView() {
     const QList<int> squadIds{1, 3, 4, 7};
     const QStringList squadNames{QStringLiteral("重装"), QStringLiteral("步兵"), QStringLiteral("步兵"), QStringLiteral("哨兵")};
     auto buildSquad = [&](bool ally, std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars) {
-        auto *strip = makeCard(ally ? allyAccent : enemyAccent, false, 120);
+        auto *strip = makeCard(ally ? allyAccent : enemyAccent, false, 102);
         auto *column = new QVBoxLayout(strip);
         column->setContentsMargins(10, 6, 10, 6);
         column->setSpacing(3);
@@ -181,7 +181,7 @@ void Window::buildCombatView() {
     buildSquad(false, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_);
 
     // 5. 左下角：本机液态玻璃仪表盘（双栏高密度：左 HP + 右独立热量条/弹量/增益 + 底 8 模块微胶囊）
-    hudSelfCard_ = makeCard(ui_theme::kGold, true, 148);
+    hudSelfCard_ = makeCard(ui_theme::kGold, true, 120);
     auto *selfOuter = new QVBoxLayout(hudSelfCard_);
     selfOuter->setContentsMargins(14, 9, 14, 8);
     selfOuter->setSpacing(6);
@@ -246,7 +246,7 @@ void Window::buildCombatView() {
     hudFeed_->setBackdropSource(combatVideo_);
 
     // 7. 右下角：更大更清晰的液态玻璃悬浮战术小地图
-    hudMapCard_ = makeCard(ui_theme::kGold, false, 144);
+    hudMapCard_ = makeCard(ui_theme::kGold, false, 116);
     auto *mapCardLayout = new QVBoxLayout(hudMapCard_);
     mapCardLayout->setContentsMargins(10, 7, 10, 8);
     mapCardLayout->setSpacing(4);
@@ -264,7 +264,7 @@ void Window::buildCombatView() {
 
     // 7.5 左侧栏扩展：战局态势对比卡 + 本机遥测卡（填补左列空间、高密度战术信息）
     {
-        hudEconPanel_ = makeCard(ui_theme::kGold, false, 126);
+        hudEconPanel_ = makeCard(ui_theme::kGold, false, 104);
         auto *el = new QVBoxLayout(hudEconPanel_);
         el->setContentsMargins(12, 8, 12, 8);
         el->setSpacing(5);
@@ -291,7 +291,7 @@ void Window::buildCombatView() {
         addDuelBar(QStringLiteral("总血量"), hudComparisons_[2], hudTeamHpBar_);
     }
     {
-        hudTelemetryPanel_ = makeCard(ui_theme::kCyan, false, 122);
+        hudTelemetryPanel_ = makeCard(ui_theme::kCyan, false, 104);
         auto *tl = new QVBoxLayout(hudTelemetryPanel_);
         tl->setContentsMargins(12, 8, 12, 8);
         tl->setSpacing(5);
@@ -307,7 +307,7 @@ void Window::buildCombatView() {
 
     // 右侧机制卡与按需显示的快捷键说明。
     {
-        hudMechPanel_ = makeCard(ui_theme::kGold, false, 126);
+        hudMechPanel_ = makeCard(ui_theme::kGold, false, 104);
         auto *ml = new QVBoxLayout(hudMechPanel_);
         ml->setContentsMargins(12, 8, 12, 8);
         ml->setSpacing(5);
@@ -321,7 +321,7 @@ void Window::buildCombatView() {
         ml->addWidget(hudMechBody_, 1);
     }
     {
-        hudShortcutPanel_ = makeCard(ui_theme::kCyan, false, 116);
+        hudShortcutPanel_ = makeCard(ui_theme::kCyan, false, 126);
         auto *sl = new QVBoxLayout(hudShortcutPanel_);
         sl->setContentsMargins(12, 8, 12, 8);
         sl->setSpacing(5);
@@ -496,7 +496,7 @@ void Window::layoutCombatHud(const QRectF &content) {
                                        .arg(px));
     }
     for (auto *card : hudCards_)
-        card->setRadius(qMax(6.0, 10.0 * hudScale_));
+        card->setRadius(qMax(10.0, 14.0 * hudScale_));
     if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(4, sc(7)));
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
 }
