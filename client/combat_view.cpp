@@ -117,7 +117,8 @@ void HudCard::paintEvent(QPaintEvent *) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
-    const QPainterPath path = ui_theme::chamferedRect(r, cut_);
+    QPainterPath path;
+    path.addRoundedRect(r, cut_, cut_);
 
     const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
     const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
@@ -135,22 +136,6 @@ void HudCard::paintEvent(QPaintEvent *) {
                            brand::logo(sz, devicePixelRatioF()));
         painter.restore();
     }
-
-    // 顶部细流光强调线 + L 型角标
-    painter.save();
-    painter.setClipPath(path);
-    QLinearGradient topBar(r.left(), r.top(), r.right(), r.top());
-    QColor c0 = accent; c0.setAlpha(215);
-    QColor c1 = accent; c1.setAlpha(25);
-    topBar.setColorAt(0.0, c0);
-    topBar.setColorAt(0.65, c0);
-    topBar.setColorAt(1.0, c1);
-    painter.fillRect(QRectF(r.left(), r.top(), r.width(), 2.0), topBar);
-    painter.restore();
-
-    QColor bracket = accent;
-    bracket.setAlpha(185);
-    ui_theme::drawCornerBrackets(painter, r, qMax(6.0, cut_ * 0.88), bracket, 1.4);
 }
 
 // ---------------- LargeSkewedHealthBar (Unified HanJiang Liquid Glass Wing) ----------------
@@ -175,22 +160,11 @@ LargeSkewedHealthBar::LargeSkewedHealthBar(bool rightAligned, QWidget *parent)
         trail_ = v.toReal();
         update();
     });
-
-    gearTimer_ = new QTimer(this);
-    gearTimer_->setInterval(55);
-    connect(gearTimer_, &QTimer::timeout, this, [this] {
-        if (!hanjiangEmblem_ || !isVisible()) return;
-        gearAngle_ += 0.65;
-        if (gearAngle_ >= 360.0) gearAngle_ -= 360.0;
-        update();
-    });
 }
 
 void LargeSkewedHealthBar::setHanjiangEmblem(bool enabled, const QString &roleSub) {
     hanjiangEmblem_ = enabled;
     roleSub_ = roleSub;
-    if (enabled) gearTimer_->start();
-    else gearTimer_->stop();
     update();
 }
 
@@ -284,14 +258,15 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
     ui_theme::drawLiquidGlass(p, shape, r, backdrop, vpSize, QPointF(pos()), accent_, 144);
 
     // 2. 划分「内嵌徽标翼区」与「精密血条主区」
-    const qreal capW = hanjiangEmblem_ ? qMin(r.width() * 0.29, 194.0 * scale_)
-                     : (!badgeTop_.isEmpty() ? qMin(r.width() * 0.23, 162.0 * scale_) : 0.0);
+    const bool compact = r.width() < 475;
+    const qreal capW = hanjiangEmblem_ ? (compact ? 60.0 : qMin(r.width() * 0.32, 194.0 * scale_))
+                     : (!badgeTop_.isEmpty() ? qMin(r.width() * 0.32, 180.0 * scale_) : 0.0);
     const qreal slant = 14.0 * scale_;
     const QRectF barZone = !right_
         ? QRectF(r.left() + capW, r.top(), r.width() - capW, r.height())
         : QRectF(r.left(), r.top(), r.width() - capW, r.height());
 
-    // 3. 左侧内嵌悍匠旋转齿轮徽标翼
+    // 3. 左侧内嵌悍匠齿轮徽标翼
     if (hanjiangEmblem_ && !right_) {
         p.save();
         p.setClipPath(shape);
@@ -313,7 +288,6 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
 
         p.save();
         p.translate(c);
-        p.rotate(gearAngle_);
         QPen dash(QColor(255, 201, 113, 225), qMax(1.6, 2.0 * scale_), Qt::CustomDashLine);
         dash.setDashPattern({2.2, 2.6});
         p.setPen(dash);
@@ -333,14 +307,14 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
         fTitle.setBold(true);
         p.setFont(fTitle);
         p.setPen(ui_theme::kGoldLight);
-        p.drawText(txtBox, Qt::AlignLeft | Qt::AlignTop, QStringLiteral("悍匠 · HJ"));
+        if (!compact) p.drawText(txtBox, Qt::AlignLeft | Qt::AlignTop, QStringLiteral("悍匠 · HJ"));
 
         QFont fSub = p.font();
-        fSub.setPixelSize(qMax(9, qRound(10.5 * scale_)));
+        fSub.setPixelSize(qMax(12, qRound(14.0 * scale_)));
         fSub.setBold(false);
         p.setFont(fSub);
         p.setPen(ui_theme::kTextSecondary);
-        p.drawText(txtBox, Qt::AlignLeft | Qt::AlignBottom, roleSub_);
+        if (!compact) p.drawText(txtBox, Qt::AlignLeft | Qt::AlignBottom, roleSub_);
 
         p.setPen(QPen(QColor(255, 201, 113, 215), 2.0));
         p.drawLine(QPointF(barZone.left() + slant, r.top() + 2),
@@ -355,18 +329,19 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
         const QRectF rightCap(barZone.right() + 4.0 * scale_, r.top() + 8.0 * scale_,
                               capW - 18.0 * scale_, r.height() - 16.0 * scale_);
         QFont fTop = p.font();
-        fTop.setPixelSize(qMax(10, qRound(12.0 * scale_)));
+        fTop.setPixelSize(qMax(13, qRound(15.0 * scale_)));
         fTop.setBold(true);
         p.setFont(fTop);
         p.setPen(ui_theme::kCyan);
         p.drawText(rightCap, Qt::AlignRight | Qt::AlignTop, badgeTop_);
 
         QFont fBot = p.font();
-        fBot.setPixelSize(qMax(9, qRound(10.5 * scale_)));
+        fBot.setPixelSize(qMax(12, qRound(14.0 * scale_)));
         fBot.setBold(false);
         p.setFont(fBot);
         p.setPen(ui_theme::kTextSecondary);
-        p.drawText(rightCap, Qt::AlignRight | Qt::AlignBottom, badgeBottom_);
+        p.drawText(rightCap, Qt::AlignRight | Qt::AlignBottom,
+                   p.fontMetrics().elidedText(badgeBottom_, Qt::ElideRight, int(rightCap.width())));
 
         p.setPen(QPen(QColor(60, 232, 255, 165), 1.8));
         p.drawLine(QPointF(barZone.right() - slant, r.top() + 2),
@@ -386,19 +361,20 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
     const QString pctText = valid_ ? QStringLiteral("%1%").arg(qRound(current_ * 100.0)) : QStringLiteral("--%");
 
     QFont capFont = p.font();
-    capFont.setPixelSize(qMax(9, qRound(10.5 * scale_)));
+    capFont.setPixelSize(qMax(12, qRound(14.0 * scale_)));
     capFont.setBold(true);
     p.setFont(capFont);
     p.setPen(ui_theme::kTextSecondary);
-    p.drawText(headerRect, (right_ ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, title_);
+    if (headerRect.width() >= 255)
+        p.drawText(headerRect, (right_ ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, title_);
 
     // 中间/内侧大号发光 HP 读数
     QFont hpFont = p.font();
-    hpFont.setPixelSize(qMax(17, qRound(26.0 * scale_)));
+    hpFont.setPixelSize(qMax(21, qRound(27.0 * scale_)));
     hpFont.setBold(true);
     p.setFont(hpFont);
     const Qt::Alignment hpAlign = (right_ ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter;
-    const QString hpDisplay = hpText_ + QStringLiteral(" HP  ") + pctText;
+    const QString hpDisplay = hpText_ + QStringLiteral(" HP") + (headerRect.width() >= 205 && valid_ ? "  " + pctText : QString());
     p.setPen(QColor(0, 0, 0, 140));
     p.drawText(headerRect.translated(1.0, 1.2), hpAlign, hpDisplay);
     p.setPen(ui_theme::kTextPrimary);
@@ -622,7 +598,11 @@ FloatingMessageFeed::FloatingMessageFeed(QWidget *parent) : QWidget(parent) {
     fadeTimer_ = new QTimer(this);
     fadeTimer_->setInterval(250);
     connect(fadeTimer_, &QTimer::timeout, this, [this] {
-        if (isVisible() && (!toasts_.isEmpty() || !mechanismText_.isEmpty())) update();
+        if (toasts_.isEmpty()) return;
+        for (int i = toasts_.size() - 1; i >= 0; --i)
+            if (toasts_[i].age.elapsed() >= (toasts_[i].sticky ? 15000 : 10000))
+                toasts_.removeAt(i);
+        update();
     });
     fadeTimer_->start();
 }
@@ -637,7 +617,7 @@ void FloatingMessageFeed::pushMessage(const QString &timeStr, const QString &tex
     t.sticky = sticky;
     t.age.start();
     toasts_.prepend(t);
-    while (toasts_.size() > 4) toasts_.removeLast();
+    while (toasts_.size() > 2) toasts_.removeLast();
     update();
 }
 
@@ -654,7 +634,7 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
 
     const QImage backdrop = backdropSource_ ? backdropSource_->blurredBackdrop() : QImage();
     const QSizeF vpSize = backdropSource_ ? QSizeF(backdropSource_->size()) : QSizeF();
-    const qreal rowH = qMax(24.0, 31.0 * scale_);
+    const qreal rowH = qMax(27.0, 31.0 * scale_);
     const qreal gap = qMax(4.0, 6.0 * scale_);
     const qreal cut = qMax(5.0, 7.0 * scale_);
     qreal y = height();
@@ -673,11 +653,11 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
         p.fillRect(QRectF(r.left() + 1.5, r.top() + 3.5, 3.0, r.height() - 7.0), accent);
 
         QFont f = p.font();
-        f.setPixelSize(qMax(10, qRound(12.5 * scale_)));
+        f.setPixelSize(qMax(13, qRound(15.0 * scale_)));
         f.setBold(true);
         p.setFont(f);
         p.setPen(accent.lighter(125));
-        const QRectF prefixRect(r.left() + 12.0 * scale_, r.top(), 68.0 * scale_, r.height());
+        const QRectF prefixRect(r.left() + 12.0 * scale_, r.top(), qMax(72.0, 85.0 * scale_), r.height());
         p.drawText(prefixRect, Qt::AlignVCenter | Qt::AlignLeft, prefix);
 
         f.setBold(false);
@@ -692,16 +672,17 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
     };
 
     if (!mechanismText_.isEmpty()) {
-        drawPill(QStringLiteral("机制激活"), mechanismText_, mechanismAccent_, 0.98);
+        drawPill(QStringLiteral("赛况"), mechanismText_, mechanismAccent_, 0.98);
     }
 
     for (const auto &toast : toasts_) {
         const qint64 elapsed = toast.age.elapsed();
+        const int duration = toast.sticky ? 15000 : 10000;
         qreal opacity = 0.95;
         if (elapsed < 220) {
             opacity = 0.95 * (elapsed / 220.0);
-        } else if (!toast.sticky && elapsed > 8000) {
-            opacity = qMax(0.38, 0.95 - (elapsed - 8000) / 5000.0 * 0.57);
+        } else if (elapsed > duration - 2000) {
+            opacity = qMax(0.0, (duration - elapsed) / 2000.0) * 0.95;
         }
         drawPill(toast.timeStr, toast.text, toast.accent, opacity);
     }
@@ -792,7 +773,7 @@ void ModuleStrip::paintEvent(QPaintEvent *) {
     const qreal h = height();
 
     QFont f = p.font();
-    f.setPixelSize(qMax(8, qRound(9.5 * scale_)));
+    f.setPixelSize(qMax(11, qRound(13.0 * scale_)));
     f.setBold(true);
     p.setFont(f);
 

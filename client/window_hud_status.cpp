@@ -8,6 +8,7 @@
 
 void Window::updateCombatHud() {
     if (!combat_) return;
+    syncOverlayVisibility();
     const auto number = [](const QJsonObject &object, const char *key, const QString &fallback) {
         const auto value = object.value(QLatin1String(key));
         if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
@@ -19,16 +20,16 @@ void Window::updateCombatHud() {
 
     if (hudAllyBigBar_) {
         hudAllyBigBar_->setAccent(allyColor);
-        hudAllyBigBar_->setTitle(QStringLiteral("己方基地 // %1").arg(blue ? QStringLiteral("BLUE BASE") : QStringLiteral("RED BASE")));
+        hudAllyBigBar_->setTitle(blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地"));
     }
     if (hudEnemyBigBar_) {
         hudEnemyBigBar_->setAccent(enemyColor);
-        hudEnemyBigBar_->setTitle(QStringLiteral("敌方基地 // %1").arg(blue ? QStringLiteral("RED BASE") : QStringLiteral("BLUE BASE")));
+        hudEnemyBigBar_->setTitle(blue ? QStringLiteral("红方基地") : QStringLiteral("蓝方基地"));
         const double fps = combatVideo_ ? combatVideo_->videoFps() : 0.0;
-        const QString sig = connected_ ? QStringLiteral("● 在线 ▂▄▆█") : QStringLiteral("● 离线 ▂▁▁▁");
+        const QString sig = connected_ ? QStringLiteral("● 裁判在线") : QStringLiteral("● 裁判离线");
         const QString vid = frameAge_.isValid() && fps > 0.5
-            ? QStringLiteral("%1 FPS · H/O/F3").arg(qRound(fps))
-            : (videoLink_ ? videoLink_->text() : QStringLiteral("图传待机")) + QStringLiteral(" · H/O/F3");
+            ? QStringLiteral("图传 %1 FPS").arg(qRound(fps))
+            : (videoLink_ ? videoLink_->text() : QStringLiteral("图传待机"));
         hudEnemyBigBar_->setStatusBadge(sig, vid);
     }
     if (hudSelfBar_) hudSelfBar_->setAccent(allyColor);
@@ -103,11 +104,9 @@ void Window::updateCombatHud() {
             hudClock_->setText(QStringLiteral("--:--"));
         }
     }
-    if (hudScore_) {
-        const auto red = number(game, "redScore", QStringLiteral("--"));
-        const auto blueScore = number(game, "blueScore", QStringLiteral("--"));
-        hudScore_->setText(QStringLiteral("RED %1  :  %2 BLUE").arg(red, blueScore));
-    }
+    hudStage_->setText(round_->text());
+    hudLeftScore_->setText(blue ? scoreBlue_->text() : scoreRed_->text());
+    hudRightScore_->setText(blue ? scoreRed_->text() : scoreBlue_->text());
 
     // 本机双栏状态 + 独立热量条 + 准星遥测 + 受击/低血量暗角
     const auto dynamic = messageFields("RobotDynamicStatus");
@@ -255,28 +254,17 @@ void Window::updateCombatHud() {
             if (healthKnown && hpA + hpE > 0) hudTeamHpBar_->setRatio(static_cast<qreal>(hpA) / (hpA + hpE));
             else hudTeamHpBar_->reset();
         }
-        if (hudEconBody_) {
-            const auto diffStr = [](bool known, qint64 d) {
-                if (!known) return QStringLiteral("--");
-                const QString c = d >= 0 ? QStringLiteral("#5ce6a0") : QStringLiteral("#ff6b77");
-                return QStringLiteral("<b style='color:%1'>%2%3</b>").arg(c, d >= 0 ? QStringLiteral("+") : QString(), QString::number(d));
-            };
-            const auto gold = number(logistics, "remainingEconomy", QStringLiteral("--"));
-            const auto totalGold = number(logistics, "totalEconomyObtained", QStringLiteral("--"));
-            const auto tech = number(logistics, "techLevel", QStringLiteral("--"));
-            hudEconBody_->setText(QStringLiteral(
-                "<table width='100%' cellspacing='1'>"
-                "<tr><td style='color:#9cb0c5'>控制度差</td><td align='right'>%1 : %2 (%3)</td></tr>"
-                "<tr><td style='color:#9cb0c5'>伤害差</td><td align='right'>%4 : %5 (%6)</td></tr>"
-                "<tr><td style='color:#9cb0c5'>编队总血</td><td align='right'>%7 : %8 (%9)</td></tr>"
-                "<tr><td style='color:#9cb0c5'>经济 / 总计</td><td align='right'><b style='color:#ffc971'>%10</b> / %11 · <b style='color:#3ce8ff'>Lv.%12</b></td></tr>"
-                "</table>")
-                .arg(number(unit, "totalCPAlly", "--"), number(unit, "totalCPEnemy", "--"), diffStr(cpKnown, cpA - cpE))
-                .arg(number(unit, "totalDamageAlly", "--"), number(unit, "totalDamageEnemy", "--"), diffStr(damageKnown, dmgA - dmgE))
-                .arg(healthKnown ? QString::number(hpA) : QStringLiteral("--"),
-                     healthKnown ? QString::number(hpE) : QStringLiteral("--"), diffStr(healthKnown, hpA - hpE))
-                .arg(gold, totalGold, tech));
-        }
+        const auto comparison = [](bool known, qint64 ours, qint64 theirs) {
+            if (!known) return QStringLiteral("--");
+            const auto delta = ours - theirs;
+            return QStringLiteral("%1 : %2 &nbsp;<b style='color:%3'>(%4%5)</b>")
+                .arg(ours).arg(theirs)
+                .arg(delta >= 0 ? "#5ce6a0" : "#ff7284", delta > 0 ? "+" : "")
+                .arg(delta);
+        };
+        hudComparisons_[0]->setText(comparison(cpKnown, cpA, cpE));
+        hudComparisons_[1]->setText(comparison(damageKnown, dmgA, dmgE));
+        hudComparisons_[2]->setText(comparison(healthKnown, hpA, hpE));
     }
 
     // 更新左侧本机定位与后勤遥测卡

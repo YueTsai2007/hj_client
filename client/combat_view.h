@@ -94,8 +94,6 @@ private:
     QString roleSub_;
     QString badgeTop_;
     QString badgeBottom_;
-    qreal gearAngle_ = 0.0;
-    QTimer *gearTimer_ = nullptr;
     QColor accent_{"#ff4655"};
     QString title_;
     QString hpText_{"--"};

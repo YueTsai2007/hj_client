@@ -56,6 +56,7 @@ private:
     void buildCombatView();
     void layoutCombatHud(const QRectF &content);
     void updateCombatHud();
+    void syncOverlayVisibility();
     void buildExchangePanel();
     void buildModulePanelDock();
     void toggleExchangePanel();
@@ -77,7 +78,7 @@ private:
     void markStale();
     qint64 dataAgeMs(const char *topic);
     int dataTimeoutMs(const char *topic) const;
-    void setBaseHealth(QLabel *label, QProgressBar *bar, const QString &health);
+    void setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QString &health);
     void showHealth(const std::vector<uint32_t> &health);
     void showHealthPlaceholder(const QString &status);
     void updateAlert();
@@ -132,7 +133,7 @@ private:
     QWidget *modulePanel_ = nullptr;
     FloatingPanel *modulePanelDock_ = nullptr;
     std::array<QLabel *, 8> moduleDots_{};
-    QProgressBar *baseRedBar_ = nullptr, *baseBlueBar_ = nullptr;
+    LargeSkewedHealthBar *baseRedBar_ = nullptr, *baseBlueBar_ = nullptr;
     VideoView *videoView_ = nullptr;
     QLabel *videoLink_ = nullptr;
     std::array<QLabel *, 4> localStatus_{};
@@ -169,7 +170,8 @@ private:
     QLabel *hudTacticalStrip_ = nullptr;
     HudCard *hudEconPanel_ = nullptr, *hudTelemetryPanel_ = nullptr;
     HudCard *hudMechPanel_ = nullptr, *hudShortcutPanel_ = nullptr;
-    QLabel *hudEconBody_ = nullptr, *hudTelemetryBody_ = nullptr, *hudMechBody_ = nullptr;
+    std::array<QLabel *, 3> hudComparisons_{};
+    QLabel *hudTelemetryBody_ = nullptr, *hudMechBody_ = nullptr;
     TacticalBar *hudCpBar_ = nullptr, *hudDmgBar_ = nullptr, *hudTeamHpBar_ = nullptr;
     TacticalBar *hudSelfHeatBar_ = nullptr;
     QLabel *hudSelfHeatLbl_ = nullptr, *hudSelfAmmoLbl_ = nullptr, *hudSelfBuffLbl_ = nullptr;
@@ -181,7 +183,7 @@ private:
     bool focusMode_ = false;
     QLabel *hudAllyBase_ = nullptr, *hudEnemyBase_ = nullptr;
     QLabel *hudAllyBaseName_ = nullptr, *hudEnemyBaseName_ = nullptr;
-    QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudScore_ = nullptr;
+    QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudLeftScore_ = nullptr, *hudRightScore_ = nullptr;
     QLabel *hudOutpostAlly_ = nullptr, *hudOutpostEnemy_ = nullptr;
     TacticalBar *hudOutpostAllyBar_ = nullptr, *hudOutpostEnemyBar_ = nullptr;
     QLabel *hudStats_ = nullptr;

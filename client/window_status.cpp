@@ -66,7 +66,7 @@ void updateRobotCard(QWidget *row, const QString &color, const QString &status, 
 }
 } // namespace
 
-void Window::setBaseHealth(QLabel *label, QProgressBar *bar, const QString &health) {
+void Window::setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QString &health) {
     bool currentOk = false;
     const auto current = health.toUInt(&currentOk);
     const int configuredMaximum = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP");
@@ -74,10 +74,7 @@ void Window::setBaseHealth(QLabel *label, QProgressBar *bar, const QString &heal
         : demoMode_ ? 5000 : 0;
     label->setText(health);
     const bool valid = currentOk && maximum > 0 && current <= static_cast<uint>(maximum);
-    bar->setFormat(health);
-    if (valid) bar->setValue(static_cast<int>(quint64(current) * 1000 / maximum));
-    else bar->reset();
-    bar->update();
+    bar->setHealth(health, valid ? qreal(current) / maximum : 0.0, valid);
 }
 
 qint64 Window::dataAgeMs(const char *topic) {
@@ -226,8 +223,8 @@ void Window::refreshSummary() {
             return value.isString() ? value.toString() : fallback;
         };
         const bool blue = ownSide_ == 1;
-        const auto postAlly = field("GlobalUnitStatus", blue ? "outpostBHealth" : "outpostRHealth");
-        const auto postEnemy = field("GlobalUnitStatus", blue ? "outpostRHealth" : "outpostBHealth");
+        const auto postRed = field("GlobalUnitStatus", "outpostRHealth");
+        const auto postBlue = field("GlobalUnitStatus", "outpostBHealth");
         const auto economy = field("GlobalLogisticsStatus", "remainingEconomy");
         const auto fortAlly = field("GlobalUnitStatus", "baseStatus");
         const auto fortEnemy = field("GlobalUnitStatus", "enemyBaseStatus");
@@ -238,7 +235,7 @@ void Window::refreshSummary() {
             "　｜　<span style='color:#8da0b3'>经济</span> <span style='color:#ffc971'>%3</span>"
             "　｜　<span style='color:#8da0b3'>堡垒</span> %4 : %5"
             "　｜　<span style='color:#8da0b3'>买活</span> <span style='color:#ffc971'>%6</span> 金币 %7")
-            .arg(postAlly, postEnemy, economy, fortAlly, fortEnemy, respawnGold,
+            .arg(postRed, postBlue, economy, blue ? fortEnemy : fortAlly, blue ? fortAlly : fortEnemy, respawnGold,
                  canPay.isBool() ? (canPay.toBool() ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")) : QStringLiteral("--")));
     }
     if (analysis_) {

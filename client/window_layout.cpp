@@ -61,7 +61,7 @@ private:
 };
 
 QList<int> defaultSidebarSizes(int count) {
-    return count == 3 ? QList<int>{440, 380, 180} : QList<int>{550, 450};
+    return count == 3 ? QList<int>{440, 380, 180} : QList<int>{520, 480};
 }
 
 void setSplitterSizes(QSplitter *splitter, const QList<int> &sizes, const QList<int> &fallback) {
@@ -156,7 +156,7 @@ void Window::arrangeModules() {
     bottomRow_->show();
 
     setSplitterSizes(workspace_, workspaceSizes, {600, 400});
-    setSplitterSizes(primaryColumn_, primarySizes, {800, 200});
+    setSplitterSizes(primaryColumn_, primarySizes, {700, 300});
     setSplitterSizes(sidebar_, sidebarSizes, defaultSidebarSizes(sidebarModules_.size()));
     setSplitterSizes(bottomRow_, bottomSizes, {500, 500});
 }
@@ -168,7 +168,7 @@ void Window::applyDefaultLayout() {
     if (detailsDock_) detailsDock_->hide();
     arrangeModules();
     workspace_->setSizes({600, 400});
-    primaryColumn_->setSizes({800, 200});
+    primaryColumn_->setSizes({700, 300});
     sidebar_->setSizes(defaultSidebarSizes(sidebarModules_.size()));
     bottomRow_->setSizes({500, 500});
 }
@@ -245,7 +245,7 @@ void Window::applyWindowPreferences() {
     bottomModules_ = restoreModuleOrder(settings.value("bottomOrder").toStringList(), defaultBottom_);
     arrangeModules();
     setSplitterSizes(workspace_, savedSplitterSizes(settings, "workspaceSizes"), {600, 400});
-    setSplitterSizes(primaryColumn_, savedSplitterSizes(settings, "primarySizes"), {800, 200});
+    setSplitterSizes(primaryColumn_, savedSplitterSizes(settings, "primarySizes"), {700, 300});
     setSplitterSizes(sidebar_, savedSplitterSizes(settings, "sidebarSizes"),
                      defaultSidebarSizes(sidebarModules_.size()));
     setSplitterSizes(bottomRow_, savedSplitterSizes(settings, "bottomSizes"), {500, 500});

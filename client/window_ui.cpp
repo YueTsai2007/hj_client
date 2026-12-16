@@ -16,7 +16,8 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QPainterPath>
-#include <QProgressBar>
+#include <QMenu>
+#include <QToolButton>
 #include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
@@ -56,70 +57,11 @@ private:
     int logoSize_ = 0;
 };
 
-class BaseHealthBar final : public QProgressBar {
-public:
-    BaseHealthBar(const QString &title, const QColor &color, bool right)
-        : title_(title), color_(color), right_(right) {
-        setRange(0, 1000);
-        reset();
-        setFormat(QStringLiteral("--"));
-        setAccessibleName(title);
-        setFixedHeight(70);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const QRectF bounds = QRectF(rect()).adjusted(1, 1, -1, -1);
-        const qreal cut = 17;
-        const QPolygonF outline(QVector<QPointF>{
-            bounds.topLeft() + QPointF(right_ ? cut : 0, 0),
-            bounds.topRight() - QPointF(right_ ? 0 : cut, 0),
-            bounds.bottomRight() - QPointF(right_ ? cut : 0, 0),
-            bounds.bottomLeft() + QPointF(right_ ? 0 : cut, 0)
-        });
-        QPainterPath shape;
-        shape.addPolygon(outline);
-        shape.closeSubpath();
-        painter.fillPath(shape, QColor("#212a36"));
-        if (value() >= 0) {
-            const qreal filled = bounds.width() * value() / maximum();
-            const QRectF fill(right_ ? bounds.right() - filled : bounds.left(),
-                              bounds.top(), filled, bounds.height());
-            QLinearGradient gradient(bounds.topLeft(), bounds.bottomLeft());
-            gradient.setColorAt(0, color_.darker(140));
-            gradient.setColorAt(1, color_.darker(255));
-            painter.save();
-            painter.setClipPath(shape);
-            painter.fillRect(fill, gradient);
-            painter.restore();
-        }
-        painter.setPen(QPen(color_, 1.5));
-        painter.drawPath(shape);
-        QFont type = font();
-        type.setPixelSize(14);
-        painter.setFont(type);
-        painter.setPen(QColor("#fff4e9"));
-        painter.drawText(bounds.adjusted(0, 7, 0, 0), Qt::AlignTop | Qt::AlignHCenter, title_);
-        type.setPixelSize(31);
-        type.setBold(true);
-        painter.setFont(type);
-        painter.drawText(bounds.adjusted(0, 22, 0, -3), Qt::AlignCenter, format() + QStringLiteral(" HP"));
-    }
-
-private:
-    QString title_;
-    QColor color_;
-    bool right_;
-};
-
 QFrame *panel(const QString &title, QVBoxLayout *&layout, const char *name = "panel") {
     auto *frame = new GoldFrame;
     frame->setObjectName(name);
     layout = new QVBoxLayout(frame);
-    layout->setContentsMargins(14, 10, 14, 12);
+    layout->setContentsMargins(8, 5, 8, 6);
     layout->setSpacing(8);
     auto *head = new QHBoxLayout;
     head->setSpacing(8);
@@ -146,36 +88,43 @@ void Window::setupUi() {
     shellLayout->setSpacing(6);
     auto *scorePanel = new QWidget;
     auto *outer = new QVBoxLayout(scorePanel);
-    outer->setContentsMargins(12, 6, 12, 8);
+    outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(6);
 
     auto *header = new QGridLayout;
     header->setColumnStretch(1, 1);
     header->setColumnStretch(5, 1);
+    header->setVerticalSpacing(0);
     auto *identity = new QHBoxLayout;
     identity->addWidget(new LogoBadge(32));
     auto *team = label(QStringLiteral("深圳技术大学悍匠战队"), "brand");
     identity->addWidget(team);
     identity->addStretch();
-    header->addLayout(identity, 0, 0, 1, 3);
-    const auto score = [header](int column, const QString &title, const char *style) {
-        auto *group = new QVBoxLayout;
-        auto *caption = label(title, "caption");
+
+    const auto score = [header](int column, const char *style) {
         auto *value = label(QStringLiteral("--"), style);
-        caption->setAlignment(Qt::AlignCenter);
         value->setAlignment(Qt::AlignCenter);
-        group->addWidget(caption);
-        group->addWidget(value);
-        header->addLayout(group, 1, column);
+        header->addWidget(value, 1, column);
         return value;
+    };
+    const auto base = [](bool blue) {
+        auto *bar = new LargeSkewedHealthBar(blue);
+        bar->setFixedHeight(66);
+        bar->setScale(0.9);
+        bar->setAccent(blue ? ui_theme::kBlue : ui_theme::kRed);
+        const auto title = blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地");
+        bar->setTitle(title);
+        bar->setAccessibleName(title);
+        return bar;
     };
     baseRed_ = label(QStringLiteral("--"));
     baseRed_->setParent(scorePanel);
     baseRed_->hide();
-    baseRedBar_ = new BaseHealthBar(QStringLiteral("红方基地"), QColor("#ff7284"), false);
+    baseRedBar_ = base(false);
     header->addWidget(baseRedBar_, 1, 0, 1, 2);
-    scoreRed_ = score(2, QStringLiteral("红方比分"), "redScore");
+    scoreRed_ = score(2, "redScore");
     auto *clockGroup = new QVBoxLayout;
+    clockGroup->setSpacing(0);
     round_ = label(QStringLiteral("等待比赛状态"), "caption");
     clock_ = label(QStringLiteral("--:--"), "clock");
     round_->setAlignment(Qt::AlignCenter);
@@ -183,11 +132,11 @@ void Window::setupUi() {
     clockGroup->addWidget(round_);
     clockGroup->addWidget(clock_);
     header->addLayout(clockGroup, 1, 3);
-    scoreBlue_ = score(4, QStringLiteral("蓝方比分"), "blueScore");
+    scoreBlue_ = score(4, "blueScore");
     baseBlue_ = label(QStringLiteral("--"));
     baseBlue_->setParent(scorePanel);
     baseBlue_->hide();
-    baseBlueBar_ = new BaseHealthBar(QStringLiteral("蓝方基地"), QColor("#72b7ff"), true);
+    baseBlueBar_ = base(true);
     header->addWidget(baseBlueBar_, 1, 5, 1, 2);
     auto *links = new QHBoxLayout;
     links->addStretch();
@@ -198,11 +147,11 @@ void Window::setupUi() {
         link->setAlignment(Qt::AlignRight);
         links->addWidget(link);
     }
-    header->addLayout(links, 0, 3, 1, 4);
+
     outer->addLayout(header);
 
     alert_ = label(QStringLiteral("等待连接"), "alert");
-    alert_->setFixedHeight(34);
+    alert_->setFixedHeight(28);
     outer->addWidget(alert_);
     scorePanel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     shellLayout->addWidget(scorePanel);
@@ -227,12 +176,18 @@ void Window::setupUi() {
     topBar_->setTextFormat(Qt::RichText);
     topBar_->setStyleSheet(QStringLiteral(
         "QLabel#topBar{background:#111a24;border:1px solid #2b3644;border-radius:6px;"
-        "padding:5px 12px;color:#eaf1f7;font-size:13px;}"));
+        "padding:3px 12px;color:#eaf1f7;font-size:15px;}"));
     shellLayout->insertWidget(1, topBar_);
     toolbar_ = addToolBar(QStringLiteral("窗口布局"));
     auto *toolbar = toolbar_;
     toolbar->setObjectName("layoutToolbar");
     toolbar->setMovable(false);
+    auto *brandRow = new QWidget;
+    identity->setContentsMargins(10, 0, 12, 0);
+    brandRow->setLayout(identity);
+    brandRow->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    toolbar->addWidget(brandRow);
+    auto *options = new QMenu(toolbar);
     auto *switchView = toolbar->addAction(QStringLiteral("图传 / 地图  F2"));
     addAction(switchView);
     switchView->setShortcut(QKeySequence(Qt::Key_F2));
@@ -242,12 +197,14 @@ void Window::setupUi() {
         if (mainStack_->currentWidget() == combat_) {
             // 作战视图：切图传 / 地图页
             combat_->stack()->setCurrentIndex(1 - combat_->stack()->currentIndex());
+            layoutCombatHud(combat_->contentRect());
+            syncOverlayVisibility();
         } else {
             // 数据视图：主视图与右下小视图互换（临时看图传细节）
             focusPrimaryView();
         }
     });
-    auto *crosshairToggle = toolbar->addAction(QStringLiteral("准星  F4"));
+    auto *crosshairToggle = options->addAction(QStringLiteral("准星  F4"));
     addAction(crosshairToggle);
     crosshairToggle->setCheckable(true);
     crosshairToggle->setShortcut(QKeySequence(Qt::Key_F4));
@@ -256,11 +213,11 @@ void Window::setupUi() {
     const bool crosshairOn = preferences().value("view/crosshair", true).toBool();
     crosshairToggle->setChecked(crosshairOn);
     connect(crosshairToggle, &QAction::toggled, this, [this](bool on) {
-        if (crosshair_) crosshair_->setVisible(on);
+        if (crosshair_) syncOverlayVisibility();
         auto settings = preferences();
         settings.setValue("view/crosshair", on);
     });
-    auto *dataViewAction = toolbar->addAction(QStringLiteral("作战 / 数据视图  F3"));
+    auto *dataViewAction = toolbar->addAction(QStringLiteral("作战视图  F3"));
     dataViewAction->setShortcut(QKeySequence(Qt::Key_F3));
     dataViewAction->setAutoRepeat(false);
     addAction(dataViewAction);
@@ -270,7 +227,7 @@ void Window::setupUi() {
         syncCombatChrome();
         updateCombatHud();
     });
-    auto *fillModeAction = toolbar->addAction(QStringLiteral("画面铺满 / 等比  F5"));
+    auto *fillModeAction = options->addAction(QStringLiteral("画面铺满 / 等比  F5"));
     fillModeAction->setShortcut(QKeySequence(Qt::Key_F5));
     fillModeAction->setAutoRepeat(false);
     addAction(fillModeAction);
@@ -284,7 +241,7 @@ void Window::setupUi() {
                 ui_theme::kGoldLight, false);
         }
     });
-    auto *minimapAction = toolbar->addAction(QStringLiteral("小地图缩放  M"));
+    auto *minimapAction = options->addAction(QStringLiteral("小地图缩放  M"));
     minimapAction->setShortcut(QKeySequence(Qt::Key_M));
     minimapAction->setAutoRepeat(false);
     addAction(minimapAction);
@@ -292,7 +249,7 @@ void Window::setupUi() {
         minimapMode_ = (minimapMode_ + 1) % 3;
         if (combat_) layoutCombatHud(combat_->contentRect());
     });
-    auto *focusAction = toolbar->addAction(QStringLiteral("专注模式  H"));
+    auto *focusAction = options->addAction(QStringLiteral("专注模式  H"));
     focusAction->setShortcut(QKeySequence(Qt::Key_H));
     focusAction->setAutoRepeat(false);
     addAction(focusAction);
@@ -303,7 +260,7 @@ void Window::setupUi() {
             hudFeed_->pushMessage(QStringLiteral("模式"), QStringLiteral("已退出专注模式，恢复完整 HUD"), ui_theme::kGoldLight, false);
         }
     });
-    connect(toolbar->addAction(QStringLiteral("兑换 / 买活  O")), &QAction::triggered, this, &Window::toggleExchangePanel);
+    connect(options->addAction(QStringLiteral("兑换 / 买活  O")), &QAction::triggered, this, &Window::toggleExchangePanel);
     connect(toolbar->addAction(QStringLiteral("状态检测")), &QAction::triggered, this, [this] {
         if (!modulePanelDock_) return;
         if (modulePanelDock_->isVisible()) {
@@ -315,15 +272,29 @@ void Window::setupUi() {
         }
     });
     connect(toolbar->addAction(QStringLiteral("消息详情")), &QAction::triggered, this, &Window::showDetails);
-    connect(toolbar->addAction(QStringLiteral("恢复默认布局")), &QAction::triggered, this, &Window::applyDefaultLayout);
+    connect(options->addAction(QStringLiteral("恢复默认布局")), &QAction::triggered, this, &Window::applyDefaultLayout);
+
+    auto *more = new QToolButton;
+    more->setText(QStringLiteral("更多"));
+    more->setMenu(options);
+    more->setPopupMode(QToolButton::InstantPopup);
+    toolbar->addWidget(more);
+    auto *status = new QWidget;
+    links->setContentsMargins(8, 0, 12, 0);
+    links->setSpacing(14);
+    status->setLayout(links);
+    status->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(status);
 
     QVBoxLayout *videoLayout, *mapLayout, *eventLayout, *metricsLayout, *analysisLayout, *hudLayout;
     auto *videoPanel = panel(QStringLiteral("图传画面"), videoLayout);
     videoView_ = new VideoView;
     videoView_->setMinimumHeight(80);
     videoLayout->addWidget(videoView_, 1);
-    videoStatus_ = label(QStringLiteral("等待首帧"), "caption");
-    videoLayout->addWidget(videoStatus_);
+    videoStatus_ = label(QString(), "caption");
+    videoStatus_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    videoStatus_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    videoStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
     auto *mapPanel = panel(QStringLiteral("战场地图 · 示意图"), mapLayout);
     map_ = new Map;
@@ -349,6 +320,8 @@ void Window::setupUi() {
     showHealthPlaceholder(QStringLiteral("等待数据"));
     auto *eventPanel = panel(QStringLiteral("战场事件"), eventLayout);
     events_ = new WatermarkedList;
+    events_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    events_->setWordWrap(true);
     eventLayout->addWidget(events_);
 
     auto *analysisPanel = panel(QStringLiteral("即时战术数据"), analysisLayout);
@@ -389,14 +362,18 @@ void Window::setupUi() {
     auto *local = new QHBoxLayout(localPanel);
     const QStringList names{QStringLiteral("本机血量"), QStringLiteral("可用弹量"), QStringLiteral("热量"), QStringLiteral("复活")};
     for (int i = 0; i < static_cast<int>(localStatus_.size()); ++i) {
-        auto *metric = new QVBoxLayout;
+        auto *metric = new QHBoxLayout;
         metric->addWidget(label(names.at(i), "caption"));
         localStatus_[i] = label(QStringLiteral("--"), "localValue");
         metric->addWidget(localStatus_[i]);
+        metric->addStretch();
         local->addLayout(metric, 1);
     }
     mapDock_ = addModule("map", QStringLiteral("战场地图 · 示意图"), mapPanel);
     videoDock_ = addModule("video", QStringLiteral("图传"), videoPanel);
+    auto *videoHeader = new QHBoxLayout(videoDock_->findChild<QLabel *>("moduleTitle"));
+    videoHeader->setContentsMargins(64, 0, 8, 0);
+    videoHeader->addWidget(videoStatus_);
     auto *hudPanel = panel(QStringLiteral("双方机器人"), hudLayout);
     auto *teams = new QHBoxLayout;
     teams->setSpacing(8);
@@ -422,7 +399,8 @@ void Window::setupUi() {
     bottomRow_->setHandleWidth(9);
     bottomModules_ = {eventsModule_, analysisModule_};
     sidebarModules_ = {allyModule_, videoDock_};
-    localPanel->setFixedHeight(58);
+    localPanel->setObjectName("localStrip");
+    localPanel->setFixedHeight(46);
     shellLayout->addWidget(localPanel);
 
     metricsPage_ = panel(QStringLiteral("场地与设备"), metricsLayout);
@@ -460,24 +438,29 @@ void Window::setupUi() {
 
     setStyleSheet(R"(
         QWidget { color:#e5ebf2; font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:16px; }
-        QMainWindow, QToolBar { background:#10141b; }
-        QLabel#moduleTitle { background:#273240; padding:4px 8px; border-radius:4px; }
+        QMainWindow, QToolBar { background:#0b1017; }
+        QToolBar { border:none; spacing:4px; padding:3px; }
+        QToolButton { font-size:14px; padding:5px 9px; border:none; border-radius:4px; }
+        QToolButton::menu-indicator { width:0; }
+        QMenu, QWidget#localStrip { background:#141c26; border:1px solid #29384a; }
+        QMenu::item { padding:8px 18px; }
+        QLabel#moduleTitle { background:#192431; color:#dae6f3; font-weight:bold; padding:4px 10px; border-left:3px solid #e8a33d; }
         QSplitter#workspace::handle, QSplitter#moduleSidebar::handle,
-        QSplitter#primaryColumn::handle, QSplitter#bottomRow::handle { background:#334052; border-radius:3px; }
+        QSplitter#primaryColumn::handle, QSplitter#bottomRow::handle { background:#101822; border-radius:3px; }
         QSplitter#workspace::handle:hover, QSplitter#moduleSidebar::handle:hover,
         QSplitter#primaryColumn::handle:hover, QSplitter#bottomRow::handle:hover { background:#cd994d; }
         QMenu::item:selected, QToolButton:hover { background:#323e50; }
         QToolButton:checked { background:#2c3a4a; border:1px solid #ffd18b; color:#ffe0a3; }
-        QFrame#panel, QFrame#allyPanel, QFrame#enemyPanel { background:#171d26; border:1px solid #303946; border-radius:8px; }
+        QFrame#panel, QFrame#allyPanel, QFrame#enemyPanel { background:#111a24; border:1px solid #243141; border-radius:5px; }
         QFrame#goldRule { background:#323c48; border:none; }
-        QLabel#caption { color:#b8c4d1; }
+        QLabel#caption { color:#b8c4d1; font-size:14px; }
         QLabel#brand, QLabel#panelTitle { font-weight:700; }
         QLabel#brand, QLabel#clock { color:#ffd18b; }
         QLabel#redScore, QLabel#baseRed { color:#ff7e8b; }
         QLabel#blueScore, QLabel#baseBlue { color:#78bbff; }
         QLabel#clock, QLabel#redScore, QLabel#blueScore { font-size:38px; font-weight:700; min-width:75px; }
         QLabel#baseRed, QLabel#baseBlue, QLabel#localValue { font-size:20px; font-weight:700; }
-        QLabel#alert { background:#342719; color:#ffe0a3; padding:6px 10px; border-radius:5px; }
+        QLabel#alert { background:#342719; color:#ffe0a3; padding:2px 10px; font-size:14px; border-radius:5px; }
         QLabel#alert[ok="true"] { background:#1b2927; color:#badbd1; }
         QPushButton { background:#242d39; border:1px solid #424e60; border-radius:5px; padding:5px 12px; }
         QPushButton:hover { background:#323e50; }

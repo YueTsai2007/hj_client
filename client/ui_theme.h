@@ -107,7 +107,7 @@ inline QImage fastBlur(const QImage &input, int radius = 3) {
     return img;
 }
 
-// 液态玻璃渲染器：底层实时折射模糊 + 深色透光膜 + 曲面高光反射 + 双层镜面折射描边
+// 统一深色衬底，限制明亮画面对前景文字的影响。
 inline void drawLiquidGlass(QPainter &p,
                             const QPainterPath &clip,
                             const QRectF &r,
@@ -136,41 +136,11 @@ inline void drawLiquidGlass(QPainter &p,
         }
     }
 
-    // 2. 深色玻璃染色膜（保证前景数字高对比可读）
-    QLinearGradient tint(r.topLeft(), r.bottomLeft());
-    tint.setColorAt(0.0, QColor(14, 24, 38, qBound(60, darkAlpha, 225)));
-    tint.setColorAt(0.55, QColor(8, 15, 25, qBound(70, darkAlpha + 18, 235)));
-    tint.setColorAt(1.0, QColor(5, 10, 18, qBound(80, darkAlpha + 30, 242)));
-    p.fillRect(r, tint);
-
-    // 3. 顶部液态曲面高光反射
-    QLinearGradient sheen(r.topLeft(), QPointF(r.left(), r.top() + r.height() * 0.42));
-    sheen.setColorAt(0.0, QColor(255, 255, 255, 42));
-    sheen.setColorAt(0.35, QColor(225, 240, 255, 14));
-    sheen.setColorAt(1.0, QColor(255, 255, 255, 0));
-    p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height() * 0.42), sheen);
-
-    // 4. 阵营 / 悍匠金环境柔光渗透
-    if (accent.isValid()) {
-        QLinearGradient glow(r.topLeft(), QPointF(r.left(), r.top() + r.height() * 0.45));
-        QColor c0 = accent; c0.setAlpha(46);
-        QColor c1 = accent; c1.setAlpha(0);
-        glow.setColorAt(0.0, c0);
-        glow.setColorAt(1.0, c1);
-        p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height() * 0.45), glow);
-    }
+    p.fillRect(r, QColor(14, 23, 35, qBound(204, darkAlpha + 68, 235)));
     p.restore();
-
-    // 5. 液态玻璃双层镜面高光描边（左上亮冷白、右下微金/阵营反光）
-    QLinearGradient rim(r.topLeft(), r.bottomRight());
-    QColor bright(255, 255, 255, 125);
-    QColor mid(175, 205, 235, 48);
-    QColor end = accent.isValid() ? accent : kGoldLight;
-    end.setAlpha(115);
-    rim.setColorAt(0.0, bright);
-    rim.setColorAt(0.45, mid);
-    rim.setColorAt(1.0, end);
-    p.strokePath(clip, QPen(QBrush(rim), 1.15));
+    QColor border = accent.isValid() ? accent : kTextSecondary;
+    border.setAlpha(54);
+    p.strokePath(clip, QPen(border, 1.0));
 }
 
 } // namespace ui_theme

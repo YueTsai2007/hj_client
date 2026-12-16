@@ -168,6 +168,17 @@ void VideoView::paintEvent(QPaintEvent *) {
     for (int y = (height() / 2) % step; y < height(); y += step)
         painter.drawLine(0, y, width(), y);
 
+    if (height() < 650 || width() < 1100) {
+        painter.setPen(ui_theme::kTextSecondary);
+        const int size = qMin(54, height() / 3);
+        if (height() >= 95)
+            painter.drawPixmap((width() - size) / 2, (height() - size - 30) / 2,
+                               brand::logo(size, devicePixelRatioF()));
+        const int offset = height() >= 95 ? size + 10 : 0;
+        painter.drawText(rect().adjusted(0, offset, 0, 0), Qt::AlignCenter, placeholder_);
+        return;
+    }
+
     const qreal emblemR = qBound(42.0, qMin(width(), height()) * 0.095, 96.0);
     const qreal pulse = 0.5 + 0.5 * std::sin(pulsePhase_);
 
@@ -204,28 +215,22 @@ void VideoView::paintEvent(QPaintEvent *) {
         painter.setOpacity(1.0);
     }
 
-    if (height() >= 240) {
-        QFont brandFont = painter.font();
-        brandFont.setPixelSize(qBound(12, qRound(emblemR * 0.24), 18));
-        brandFont.setBold(true);
-        brandFont.setLetterSpacing(QFont::PercentageSpacing, 118);
-        painter.setFont(brandFont);
-        painter.setPen(QColor(255, 201, 113, 215));
-        painter.drawText(QRectF(0, center.y() + emblemR * 1.38, width(), 28),
-                         Qt::AlignHCenter | Qt::AlignTop,
-                         QStringLiteral("HANJIANG // 深圳技术大学悍匠战队"));
-
-        QFont subFont = painter.font();
-        subFont.setPixelSize(qBound(11, qRound(emblemR * 0.19), 15));
-        subFont.setBold(false);
-        subFont.setLetterSpacing(QFont::PercentageSpacing, 105);
-        painter.setFont(subFont);
-        painter.setPen(QColor(156, 176, 197, 190));
-        painter.drawText(QRectF(0, center.y() + emblemR * 1.38 + 26, width(), 24),
-                         Qt::AlignHCenter | Qt::AlignTop,
-                         placeholder_ + QStringLiteral("  ·  F5 画面适配  ·  M 地图缩放  ·  H 专注模式"));
-    } else {
-        painter.setPen(QColor(184, 196, 208));
-        painter.drawText(rect().adjusted(0, qRound(emblemR * 0.9), 0, 0), Qt::AlignHCenter | Qt::AlignTop, placeholder_);
-    }
+    QFont brandFont = painter.font();
+    brandFont.setPixelSize(qBound(12, qRound(emblemR * 0.24), 18));
+    brandFont.setBold(true);
+    brandFont.setLetterSpacing(QFont::PercentageSpacing, 118);
+    painter.setFont(brandFont);
+    painter.setPen(QColor(255, 201, 113, 215));
+    painter.drawText(QRectF(0, center.y() + emblemR * 1.38, width(), 28),
+                     Qt::AlignHCenter | Qt::AlignTop,
+                     QStringLiteral("HANJIANG // 深圳技术大学悍匠战队"));
+    QFont subFont = painter.font();
+    subFont.setPixelSize(qBound(11, qRound(emblemR * 0.19), 15));
+    subFont.setBold(false);
+    subFont.setLetterSpacing(QFont::PercentageSpacing, 105);
+    painter.setFont(subFont);
+    painter.setPen(QColor(156, 176, 197, 190));
+    painter.drawText(QRectF(0, center.y() + emblemR * 1.38 + 26, width(), 24),
+                     Qt::AlignHCenter | Qt::AlignTop,
+                     placeholder_ + QStringLiteral("    ·    F1 快捷键    ·    F3 数据视图"));
 }

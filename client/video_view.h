@@ -12,6 +12,7 @@ public:
     void setFrame(QImage frame);
     void setPlaceholder(const QString &text);
     void setFillMode(bool expandToFill);
+    bool hasFrame() const { return !frame_.isNull(); }
     bool fillMode() const { return fillMode_; }
 
     // 共享给液态玻璃悬浮层的 1/8 分辨率模糊底图
