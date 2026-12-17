@@ -756,17 +756,32 @@ void VignetteOverlay::triggerHitFlash() {
 
 void VignetteOverlay::paintEvent(QPaintEvent *) {
     const qreal pulse = lowHpIntensity_ > 0.01 ? lowHpIntensity_ * (0.55 + 0.45 * std::sin(phase_)) : 0.0;
-    const qreal strength = qMax(pulse * 0.65, hitFlash_ * 0.85);
+    const qreal strength = qMax(pulse * 0.65, hitFlash_ * 0.90);
     if (strength <= 0.01) return;
 
     QPainter p(this);
-    const QPointF center(width() / 2.0, height() / 2.0);
-    const qreal radius = std::hypot(width(), height()) * 0.52;
-    QRadialGradient grad(center, radius);
-    grad.setColorAt(0.0, QColor(255, 45, 65, 0));
-    grad.setColorAt(0.72, QColor(255, 45, 65, 0));
-    grad.setColorAt(1.0, QColor(255, 45, 65, qRound(135 * strength)));
-    p.fillRect(rect(), grad);
+    const qreal w = width();
+    const qreal h = height();
+    const qreal edgeV = qMax(64.0, h * 0.16);
+    const qreal edgeH = qMax(64.0, w * 0.12);
+    const int peak = qRound(150 * strength);
+    const int mid = qRound(48 * strength);
+
+    auto drawEdge = [&](const QPointF &from, const QPointF &to, const QRectF &box) {
+        QLinearGradient g(from, to);
+        g.setColorAt(0.0, QColor(255, 45, 65, peak));
+        g.setColorAt(0.42, QColor(255, 45, 65, mid));
+        g.setColorAt(1.0, QColor(255, 45, 65, 0));
+        p.fillRect(box, g);
+    };
+    drawEdge(QPointF(0, 0), QPointF(0, edgeV), QRectF(0, 0, w, edgeV));
+    drawEdge(QPointF(0, h), QPointF(0, h - edgeV), QRectF(0, h - edgeV, w, edgeV));
+    drawEdge(QPointF(0, 0), QPointF(edgeH, 0), QRectF(0, 0, edgeH, h));
+    drawEdge(QPointF(w, 0), QPointF(w - edgeH, 0), QRectF(w - edgeH, 0, edgeH, h));
+
+    p.setPen(QPen(QColor(255, 60, 80, qRound(175 * strength)), 2.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(QRectF(rect()).adjusted(1.25, 1.25, -1.25, -1.25));
 }
 
 // ---------------- ModuleStrip (Embedded 8 Micro-Capsules) ----------------

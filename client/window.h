@@ -154,6 +154,8 @@ private:
     uint32_t observedBaseMax_ = 0;
     uint32_t observedOutpostMax_ = 0;
     std::vector<uint32_t> health_;
+    int currentStage_ = -1;
+    int currentRound_ = -1;
     int ownSide_ = -1;
     bool connected_ = false;
     QString mechanismBanner_;

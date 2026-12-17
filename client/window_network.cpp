@@ -120,6 +120,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->observedRobotMax_.fill(0);
             self->observedBaseMax_ = 0;
             self->observedOutpostMax_ = 0;
+            self->currentStage_ = -1;
+            self->currentRound_ = -1;
             self->health_.clear();
             self->scoreRed_->setText("--");
             self->scoreBlue_->setText("--");
@@ -153,6 +155,16 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GameStatus")) return;
             const auto &fields = record.fields;
             self->scoreRed_->setText(fieldValue(fields, "redScore")); self->scoreBlue_->setText(fieldValue(fields, "blueScore"));
+            const int stageVal = fields.contains("currentStage") ? fields.value("currentStage").toInt(-1) : -1;
+            const int roundVal = fields.contains("currentRound") ? fields.value("currentRound").toInt(-1) : -1;
+            if ((stageVal >= 0 && stageVal <= 3 && self->currentStage_ >= 4) ||
+                (roundVal > 0 && self->currentRound_ > 0 && roundVal != self->currentRound_)) {
+                self->observedRobotMax_.fill(0);
+                self->observedBaseMax_ = 0;
+                self->observedOutpostMax_ = 0;
+            }
+            if (stageVal >= 0) self->currentStage_ = stageVal;
+            if (roundVal > 0) self->currentRound_ = roundVal;
             self->round_->setText(QStringLiteral("第 %1 / %2 局 · %3%4").arg(fieldValue(fields, "currentRound"), fieldValue(fields, "totalRounds"), stageText(fields), fields.contains("isPaused") && data.is_paused ? QStringLiteral(" · 暂停") : QString()));
             if (fields.contains("currentStage")) {
                 const QString stage = self->round_->text();
@@ -185,9 +197,15 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->damage_->setText(QStringLiteral("控制度 %3 / %4　·　累计伤害 %1 / %2").arg(fieldValue(fields, "totalDamageAlly"), fieldValue(fields, "totalDamageEnemy")).arg(fieldValue(fields, "totalCPAlly"), fieldValue(fields, "totalCPEnemy")));
             self->health_ = data.robot_health;
             if (self->health_.size() == 8) {
+                const bool preMatch = self->currentStage_ >= 0 && self->currentStage_ <= 3;
                 for (size_t i = 0; i < 8; ++i) {
-                    if (self->health_[i] <= 5000u)
-                        self->observedRobotMax_[i] = qMax(self->observedRobotMax_[i], self->health_[i]);
+                    const uint32_t hp = self->health_[i];
+                    if (hp > 5000u) continue;
+                    if (preMatch) {
+                        if (hp > 0) self->observedRobotMax_[i] = hp;
+                    } else {
+                        self->observedRobotMax_[i] = qMax(self->observedRobotMax_[i], hp);
+                    }
                 }
             }
             self->showHealth(self->health_);
