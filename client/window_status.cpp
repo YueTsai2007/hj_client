@@ -71,11 +71,24 @@ void updateRobotCard(QWidget *row, const QString &color, const QString &status, 
 }
 } // namespace
 
+int Window::resolvedBaseMax(uint32_t observed) {
+    const int configuredMaximum = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP");
+    if (configuredMaximum > 0) return configuredMaximum;
+    if (observed > observedBaseMax_ && observed <= 100000u) observedBaseMax_ = observed;
+    return qMax<int>(5000, static_cast<int>(observedBaseMax_));
+}
+
+int Window::resolvedOutpostMax(uint32_t observed) {
+    const int configuredMaximum = qEnvironmentVariableIntValue("HJ_OUTPOST_MAX_HP");
+    if (configuredMaximum > 0) return configuredMaximum;
+    if (observed > observedOutpostMax_ && observed <= 50000u) observedOutpostMax_ = observed;
+    return qMax<int>(700, static_cast<int>(observedOutpostMax_));
+}
+
 void Window::setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QString &health) {
     bool currentOk = false;
     const auto current = health.toUInt(&currentOk);
-    const int configuredMaximum = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP");
-    const int maximum = configuredMaximum > 0 ? configuredMaximum : 5000;
+    const int maximum = resolvedBaseMax(currentOk ? current : 0);
     label->setText(health);
     const bool valid = currentOk && maximum > 0 && current <= static_cast<uint>(maximum);
     bar->setHealth(health, valid ? qreal(current) / maximum : 0.0, valid);

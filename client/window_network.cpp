@@ -117,6 +117,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->dataStatus_->setText(connected ? QStringLiteral("等待比赛首包") : QStringLiteral("连接断开，等待新数据"));
             self->maxHealthAt_.fill(-1);
             self->maxHealth_.fill(0);
+            self->observedBaseMax_ = 0;
+            self->observedOutpostMax_ = 0;
             self->health_.clear();
             self->scoreRed_->setText("--");
             self->scoreBlue_->setText("--");
@@ -169,8 +171,15 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalUnitStatus")) return;
             const auto &fields = record.fields;
             if (self->ownSide_ >= 0) {
-                self->setBaseHealth(self->baseRed_, self->baseRedBar_, fieldValue(fields, self->ownSide_ == 0 ? "baseHealth" : "enemyBaseHealth"));
-                self->setBaseHealth(self->baseBlue_, self->baseBlueBar_, fieldValue(fields, self->ownSide_ == 0 ? "enemyBaseHealth" : "baseHealth"));
+                const QString allyText = fieldValue(fields, self->ownSide_ == 0 ? "baseHealth" : "enemyBaseHealth");
+                const QString enemyText = fieldValue(fields, self->ownSide_ == 0 ? "enemyBaseHealth" : "baseHealth");
+                bool okA = false, okE = false;
+                const uint valA = allyText.toUInt(&okA);
+                const uint valE = enemyText.toUInt(&okE);
+                if (okA) self->resolvedBaseMax(valA);
+                if (okE) self->resolvedBaseMax(valE);
+                self->setBaseHealth(self->baseRed_, self->baseRedBar_, self->ownSide_ == 0 ? allyText : enemyText);
+                self->setBaseHealth(self->baseBlue_, self->baseBlueBar_, self->ownSide_ == 0 ? enemyText : allyText);
             }
             self->damage_->setText(QStringLiteral("控制度 %3 / %4　·　累计伤害 %1 / %2").arg(fieldValue(fields, "totalDamageAlly"), fieldValue(fields, "totalDamageEnemy")).arg(fieldValue(fields, "totalCPAlly"), fieldValue(fields, "totalCPEnemy")));
             self->health_ = data.robot_health;

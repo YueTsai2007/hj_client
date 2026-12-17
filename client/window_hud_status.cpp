@@ -43,8 +43,14 @@ void Window::updateCombatHud() {
     const auto unit = messageFields("GlobalUnitStatus");
     const auto baseAlly = number(unit, "baseHealth", QStringLiteral("--"));
     const auto baseEnemy = number(unit, "enemyBaseHealth", QStringLiteral("--"));
-    const int baseMax = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") > 0
-        ? qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") : 5000;
+    {
+        bool okA = false, okE = false;
+        const uint valA = baseAlly.toUInt(&okA);
+        const uint valE = baseEnemy.toUInt(&okE);
+        if (okA) resolvedBaseMax(valA);
+        if (okE) resolvedBaseMax(valE);
+    }
+    const int baseMax = resolvedBaseMax();
     const auto updateBigBar = [baseMax](LargeSkewedHealthBar *bar, const QString &text) {
         if (!bar) return;
         bool ok = false;
@@ -80,8 +86,14 @@ void Window::updateCombatHud() {
     const auto outpostEnemy = number(unit, blue ? "outpostRHealth" : "outpostBHealth", QStringLiteral("--"));
     if (hudOutpostAlly_) hudOutpostAlly_->setText(outpostAlly);
     if (hudOutpostEnemy_) hudOutpostEnemy_->setText(outpostEnemy);
-    const int outpostMax = qEnvironmentVariableIntValue("HJ_OUTPOST_MAX_HP") > 0
-        ? qEnvironmentVariableIntValue("HJ_OUTPOST_MAX_HP") : 700;
+    {
+        bool okA = false, okE = false;
+        const uint valA = outpostAlly.toUInt(&okA);
+        const uint valE = outpostEnemy.toUInt(&okE);
+        if (okA) resolvedOutpostMax(valA);
+        if (okE) resolvedOutpostMax(valE);
+    }
+    const int outpostMax = resolvedOutpostMax();
     const auto updateSmallBar = [](TacticalBar *bar, const QString &text, int maxVal) {
         if (!bar) return;
         bool ok = false;
