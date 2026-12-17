@@ -119,7 +119,7 @@ void Window::buildCombatView() {
     // 4. 双方前哨与 4 机编队液态玻璃条（新增每机剩余弹量显示）
     const QList<int> squadIds{1, 3, 4, 7};
     const QStringList squadNames{QStringLiteral("重装"), QStringLiteral("步兵"), QStringLiteral("步兵"), QStringLiteral("哨兵")};
-    auto buildSquad = [&](bool ally, std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars) {
+    auto buildSquad = [&](bool ally, std::array<QLabel *, 4> &names, std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars) {
         auto *strip = makeCard(ally ? allyAccent : enemyAccent, false, 102);
         auto *column = new QVBoxLayout(strip);
         column->setContentsMargins(10, 6, 10, 6);
@@ -156,6 +156,7 @@ void Window::buildCombatView() {
             auto *name = hudLabel(QStringLiteral("%1 %2").arg(squadIds.at(i)).arg(squadNames.at(i)), 10, muted, strip);
             name->setFixedWidth(56);
             hudFonts_.append({name, 10});
+            names[static_cast<size_t>(i)] = name;
             auto *bar = new TacticalBar(strip);
             bar->setAccent(accent);
             bar->setFixedHeight(4);
@@ -177,8 +178,8 @@ void Window::buildCombatView() {
         if (ally) hudAllySquad_ = strip;
         else hudEnemySquad_ = strip;
     };
-    buildSquad(true, hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_);
-    buildSquad(false, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_);
+    buildSquad(true, hudAllyName_, hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_);
+    buildSquad(false, hudEnemyName_, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_);
 
     // 5. 左下角：本机液态玻璃仪表盘（双栏高密度：左 HP + 右独立热量条/弹量/增益 + 底 8 模块微胶囊）
     hudSelfCard_ = makeCard(ui_theme::kGold, true, 120);

@@ -83,15 +83,18 @@ void Map::paintEvent(QPaintEvent *) {
                                                  ny * fieldHeight + calY_ * fit);
         const uint id = it.key();
         const int index = numberOrder.indexOf(static_cast<int>(id % 100));
-        const size_t hpIndex = static_cast<size_t>((id >= 100 ? 4 : 0) + qMax(0, index));
-        const uint hp = hpIndex < health_.size() ? health_[hpIndex] : 0;
-        const uint maxHp = hpIndex < maxHealth_.size() ? maxHealth_[hpIndex] : 0;
+        const bool isOwnSide = (ownId_ >= 100) ? (id >= 100) : (id < 100);
+        const size_t hpIndex = static_cast<size_t>((isOwnSide ? 0 : 4) + qMax(0, index));
+        const bool hasHealth = index >= 0 && hpIndex < health_.size();
+        const uint hp = hasHealth ? health_[hpIndex] : 0;
+        const uint maxHp = index >= 0 && hpIndex < maxHealth_.size() ? maxHealth_[hpIndex] : 0;
+        const bool dead = hasHealth && hp == 0;
         const bool self = ownId_ != 0 && id == ownId_;
         // 自己用绿色（最醒目）；其余按编号阵营取红/蓝
         const QColor fill = self ? QColor("#7fe0a8") : (id >= 100 ? QColor("#3ea8ff") : QColor("#ff5a67"));
 
-        // 己方视野扇形锥（FOV Cone，基于 yaw 朝向）
-        if (self) {
+        // 己方视野扇形锥（FOV Cone，基于 yaw 朝向；阵亡时不显示）
+        if (self && !dead) {
             painter.save();
             painter.translate(point);
             if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
@@ -107,20 +110,24 @@ void Map::paintEvent(QPaintEvent *) {
             painter.restore();
         }
 
-        // 朝向箭头（有 yaw 时按角度旋转，无则朝上）
-        painter.save();
-        painter.translate(point);
-        if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(fill);
-        painter.drawPolygon(QPolygonF(QVector<QPointF>{QPointF(0, -radius * 1.9),
-                                                       QPointF(-radius * 0.55, -radius * 1.05),
-                                                       QPointF(radius * 0.55, -radius * 1.05)}));
-        painter.restore();
+        // 朝向箭头（有 yaw 时按角度旋转，无则朝上；阵亡时不显示）
+        if (!dead) {
+            painter.save();
+            painter.translate(point);
+            if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(fill);
+            painter.drawPolygon(QPolygonF(QVector<QPointF>{QPointF(0, -radius * 1.9),
+                                                           QPointF(-radius * 0.55, -radius * 1.05),
+                                                           QPointF(radius * 0.55, -radius * 1.05)}));
+            painter.restore();
+        }
 
-        // 机体圆点（自己不变大，只靠颜色区分）
-        painter.setPen(QPen(QColor(255, 255, 255, 170), qMax(1.0, radius * 0.14)));
-        painter.setBrush(fill);
+        // 机体圆点（阵亡灰化，自己不变大，只靠颜色区分）
+        painter.save();
+        if (dead) painter.setOpacity(0.45);
+        painter.setPen(QPen(dead ? QColor(255, 90, 103, 180) : QColor(255, 255, 255, 170), qMax(1.0, radius * 0.14)));
+        painter.setBrush(dead ? QColor("#596573") : fill);
         painter.drawEllipse(point, radius, radius);
         // 编号：始终绘制，字号不小于 8px，加深色描边保证小地图上也看得清
         {
@@ -135,15 +142,19 @@ void Map::paintEvent(QPaintEvent *) {
             painter.drawText(textRect, Qt::AlignCenter, QString::number(id % 100));
         }
 
-        // 血条
+        // 血条（低血量 ≤ 30% 时使用亮金色警示）
         if (maxHp > 0) {
             const QRectF bar(point.x() - barWidth / 2, point.y() + radius + 1.5, barWidth, barHeight);
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(0, 0, 0, 150));
             painter.drawRoundedRect(bar.adjusted(-0.5, -0.5, 0.5, 0.5), 1, 1);
-            painter.setBrush(fill);
-            painter.drawRoundedRect(QRectF(bar.left(), bar.top(), barWidth * qMin(1.0, double(hp) / maxHp), barHeight), 1, 1);
+            if (!dead) {
+                const double ratio = qMin(1.0, double(hp) / maxHp);
+                painter.setBrush(ratio <= 0.30 ? QColor("#ffc971") : fill);
+                painter.drawRoundedRect(QRectF(bar.left(), bar.top(), barWidth * ratio, barHeight), 1, 1);
+            }
         }
+        painter.restore();
     }
 }
 

@@ -82,6 +82,7 @@ private:
     void setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QString &health);
     int resolvedBaseMax(uint32_t observed = 0);
     int resolvedOutpostMax(uint32_t observed = 0);
+    uint32_t effectiveRobotMax(size_t index, bool *isOfficial = nullptr) const;
     void showHealth(const std::vector<uint32_t> &health);
     void showHealthPlaceholder(const QString &status);
     void updateAlert();
@@ -149,6 +150,7 @@ private:
     QElapsedTimer maxClock_;
     std::array<uint32_t, 8> maxHealth_{};
     std::array<qint64, 8> maxHealthAt_{{-1, -1, -1, -1, -1, -1, -1, -1}};
+    std::array<uint32_t, 8> observedRobotMax_{};
     uint32_t observedBaseMax_ = 0;
     uint32_t observedOutpostMax_ = 0;
     std::vector<uint32_t> health_;
@@ -198,6 +200,7 @@ private:
     QLabel *hudLegend_ = nullptr;
     TacticalBar *hudAllyBar_ = nullptr, *hudEnemyBar_ = nullptr, *hudSelfBar_ = nullptr;
     QWidget *hudAllySquad_ = nullptr, *hudEnemySquad_ = nullptr;
+    std::array<QLabel *, 4> hudAllyName_{}, hudEnemyName_{};
     std::array<QLabel *, 4> hudAllyHp_{}, hudEnemyHp_{};
     std::array<TacticalBar *, 4> hudAllyHpBar_{}, hudEnemyHpBar_{};
     QVector<HudCard *> hudCards_;

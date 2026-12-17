@@ -25,7 +25,7 @@ QString robotName(int id) {
     }
 }
 
-void updateRobotCard(QWidget *row, const QString &color, const QString &status, const QString &value, int percentage);
+void updateRobotCard(QWidget *row, const QString &color, const QString &status, const QString &value, int percentage, bool dead = false);
 
 QFrame *robotCard(QListWidget *list, int id, const QString &color, const QString &status, const QString &value, int percentage = -1) {
     auto *row = new QFrame;
@@ -55,11 +55,14 @@ QFrame *robotCard(QListWidget *list, int id, const QString &color, const QString
     list->setItemWidget(item, row);
     return row;
 }
-void updateRobotCard(QWidget *row, const QString &color, const QString &status, const QString &value, int percentage) {
+void updateRobotCard(QWidget *row, const QString &color, const QString &status, const QString &value, int percentage, bool dead) {
+    auto *name = row->findChild<QLabel *>("robotName");
     auto *health = row->findChild<QLabel *>("robotValue");
     health->setText(value == QStringLiteral("-- HP") ? status : value);
     row->setToolTip(status);
     health->setAccessibleDescription(status);
+    if (name) name->setStyleSheet(dead ? QStringLiteral("color:#6c7b8a;") : QString());
+    health->setStyleSheet(dead ? QStringLiteral("color:#ff7a86;") : QString());
     auto *bar = row->findChild<QProgressBar *>();
     const QString style = QStringLiteral(
         "QProgressBar {background:rgba(255,255,255,26);border:0;border-radius:3px;}"
@@ -70,6 +73,20 @@ void updateRobotCard(QWidget *row, const QString &color, const QString &status, 
     bar->setVisible(percentage >= 0);
 }
 } // namespace
+
+uint32_t Window::effectiveRobotMax(size_t index, bool *isOfficial) const {
+    if (isOfficial) *isOfficial = false;
+    if (index >= maxHealth_.size()) return 0;
+    const uint32_t official = maxHealth_[index];
+    if (ownSide_ >= 0 && maxHealthAt_[index] >= 0 && official > 0 &&
+        (index >= health_.size() || health_[index] <= official)) {
+        if (isOfficial) *isOfficial = true;
+        return official;
+    }
+    const uint32_t observed = observedRobotMax_[index];
+    if (observed > 0 && index < health_.size() && health_[index] <= observed) return observed;
+    return 0;
+}
 
 int Window::resolvedBaseMax(uint32_t observed) {
     const int configuredMaximum = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP");
@@ -164,16 +181,23 @@ void Window::showHealth(const std::vector<uint32_t> &health) {
 
     for (int i = 0; i < 8; ++i) {
         auto *list = i < 4 ? ally_ : enemy_;
-        const auto current = health[static_cast<size_t>(i)];
-        const auto maximum = maxHealth_[static_cast<size_t>(i)];
-        const bool valid = ownSide_ >= 0 && maxHealthAt_[static_cast<size_t>(i)] >= 0 && maximum > 0 && current <= maximum;
-        const int percentage = valid ? static_cast<int>((static_cast<uint64_t>(current) * 1000) / maximum) : -1;
-        const QString status = valid ? (current == 0 ? QStringLiteral("血量为零") : percentage <= 300 ? QStringLiteral("低血量") : QStringLiteral("血量正常"))
-            : current == 0 ? QStringLiteral("血量为零") : maximum > 0 && maxHealthAt_[static_cast<size_t>(i)] >= 0 ? QStringLiteral("上限异常") : QStringLiteral("上限未知");
-        const QString value = valid ? QStringLiteral("%1 / %2").arg(current).arg(maximum)
-                                    : QStringLiteral("%1 HP").arg(current);
-        const QString color = valid && percentage <= 300 ? QStringLiteral("#ffc46a") : teamColor(i < 4, ownSide_);
-        updateRobotCard(list->itemWidget(list->item(i % 4)), color, status, value, percentage);
+        const size_t idx = static_cast<size_t>(i);
+        const auto current = health[idx];
+        bool official = false;
+        const auto maximum = effectiveRobotMax(idx, &official);
+        const bool hasBar = maximum > 0 && current <= maximum;
+        const int percentage = hasBar ? (current == 0 ? 0 : static_cast<int>((static_cast<uint64_t>(current) * 1000) / maximum)) : -1;
+        const bool dead = current == 0;
+        const QString status = official
+            ? (dead ? QStringLiteral("血量为零") : percentage <= 300 ? QStringLiteral("低血量") : QStringLiteral("血量正常"))
+            : dead ? QStringLiteral("血量为零")
+            : maxHealth_[idx] > 0 && maxHealthAt_[idx] >= 0 ? QStringLiteral("上限异常")
+            : hasBar ? QStringLiteral("按已观测峰值比例显示") : QStringLiteral("上限未知");
+        const QString value = official ? QStringLiteral("%1 / %2").arg(current).arg(maximum)
+                                       : QStringLiteral("%1 HP").arg(current);
+        const QString color = dead ? QStringLiteral("#7c8b99")
+            : (hasBar && percentage <= 300 ? QStringLiteral("#ffc46a") : teamColor(i < 4, ownSide_));
+        updateRobotCard(list->itemWidget(list->item(i % 4)), color, status, value, percentage, dead);
     }
 }
 

@@ -36,8 +36,6 @@ void Window::updateCombatHud() {
     if (hudSelfBar_) hudSelfBar_->setAccent(allyColor);
     if (hudOutpostAllyBar_) hudOutpostAllyBar_->setAccent(allyColor);
     if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setAccent(enemyColor);
-    for (auto *bar : hudAllyHpBar_) if (bar) bar->setAccent(allyColor);
-    for (auto *bar : hudEnemyHpBar_) if (bar) bar->setAccent(enemyColor);
 
     // 基地大斜切总血条
     const auto unit = messageFields("GlobalUnitStatus");
@@ -191,9 +189,25 @@ void Window::updateCombatHud() {
     if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
 
     // 双方编队血条 + 每机弹量（robot_bullets）
+    const auto setHudLabelColor = [](QLabel *lbl, const QColor &c) {
+        if (!lbl) return;
+        const QString hex = c.name();
+        if (lbl->property("hudColor").toString() == hex) return;
+        lbl->setProperty("hudColor", hex);
+        const int px = lbl->font().pixelSize() > 0 ? lbl->font().pixelSize() : 14;
+        lbl->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;").arg(hex).arg(px));
+    };
     const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();
     int allyAlive = 0, enemyAlive = 0;
-    const auto setSquadRow = [this, &bullets, &allyAlive, &enemyAlive](std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars, int i, int index) {
+    const auto setSquadRow = [this, &bullets, &allyAlive, &enemyAlive, &setHudLabelColor](
+                                 std::array<QLabel *, 4> &names,
+                                 std::array<QLabel *, 4> &values,
+                                 std::array<QLabel *, 4> &ammos,
+                                 std::array<TacticalBar *, 4> &bars,
+                                 const QColor &rowAccent,
+                                 int i,
+                                 int index) {
+        auto *name = names[static_cast<size_t>(i)];
         auto *bar = bars[static_cast<size_t>(i)];
         auto *value = values[static_cast<size_t>(i)];
         auto *ammoLbl = ammos[static_cast<size_t>(i)];
@@ -207,26 +221,50 @@ void Window::updateCombatHud() {
         if (idx < health_.size() && health_[idx] > 0) {
             if (index < 4) ++allyAlive; else ++enemyAlive;
         }
-        const bool valid = idx < health_.size() && maxHealthAt_[idx] >= 0 && maxHealth_[idx] > 0 &&
-                           health_[idx] <= maxHealth_[idx];
-        if (!valid) {
+        if (idx >= health_.size()) {
+            bar->setAccent(rowAccent);
             bar->reset();
-            value->setText(idx < health_.size() ? QString::number(health_[idx]) : QStringLiteral("--"));
+            value->setText(QStringLiteral("--"));
+            setHudLabelColor(name, ui_theme::kTextSecondary);
+            setHudLabelColor(value, ui_theme::kTextPrimary);
             return;
         }
-        bar->setRatio(static_cast<qreal>(health_[idx]) / maxHealth_[idx]);
-        value->setText(QString::number(health_[idx]));
+        const uint32_t hpVal = health_[idx];
+        if (hpVal == 0) {
+            bar->setAccent(rowAccent);
+            bar->reset();
+            value->setText(QStringLiteral("0"));
+            setHudLabelColor(name, QColor("#5f6f80"));
+            setHudLabelColor(value, QColor("#8d99a8"));
+            return;
+        }
+        const uint32_t effMax = effectiveRobotMax(idx);
+        if (effMax > 0) {
+            const qreal ratio = static_cast<qreal>(hpVal) / effMax;
+            const bool low = ratio <= 0.30;
+            bar->setAccent(low ? ui_theme::kGoldLight : rowAccent);
+            bar->setRatio(ratio);
+            setHudLabelColor(name, ui_theme::kTextSecondary);
+            setHudLabelColor(value, low ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
+        } else {
+            bar->setAccent(rowAccent);
+            bar->reset();
+            setHudLabelColor(name, ui_theme::kTextSecondary);
+            setHudLabelColor(value, ui_theme::kTextPrimary);
+        }
+        value->setText(QString::number(hpVal));
     };
     for (int i = 0; i < 4; ++i) {
-        setSquadRow(hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_, i, i);
-        setSquadRow(hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_, i, i + 4);
+        setSquadRow(hudAllyName_, hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_, allyColor, i, i);
+        setSquadRow(hudEnemyName_, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_, enemyColor, i, i + 4);
     }
 
     // 地图标记同步 + 存活数与雷达延迟
     const uint ownId = number_ > 0 ? static_cast<uint>(number_ + (ownSide_ == 1 ? 100 : 0)) : 0;
-    const std::vector<uint32_t> maxHealth(maxHealth_.begin(), maxHealth_.end());
+    std::vector<uint32_t> effectiveMax(8, 0);
+    for (size_t i = 0; i < 8; ++i) effectiveMax[i] = effectiveRobotMax(i);
     for (auto *m : {map_, mapHud_})
-        if (m) m->setStatus(ownId, health_, maxHealth);
+        if (m) m->setStatus(ownId, health_, effectiveMax);
 
     if (hudLegend_) {
         const qint64 radarAge = dataAgeMs("RadarInfoToClient");

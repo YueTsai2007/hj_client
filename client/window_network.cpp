@@ -117,6 +117,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->dataStatus_->setText(connected ? QStringLiteral("等待比赛首包") : QStringLiteral("连接断开，等待新数据"));
             self->maxHealthAt_.fill(-1);
             self->maxHealth_.fill(0);
+            self->observedRobotMax_.fill(0);
             self->observedBaseMax_ = 0;
             self->observedOutpostMax_ = 0;
             self->health_.clear();
@@ -183,6 +184,12 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             }
             self->damage_->setText(QStringLiteral("控制度 %3 / %4　·　累计伤害 %1 / %2").arg(fieldValue(fields, "totalDamageAlly"), fieldValue(fields, "totalDamageEnemy")).arg(fieldValue(fields, "totalCPAlly"), fieldValue(fields, "totalCPEnemy")));
             self->health_ = data.robot_health;
+            if (self->health_.size() == 8) {
+                for (size_t i = 0; i < 8; ++i) {
+                    if (self->health_[i] <= 5000u)
+                        self->observedRobotMax_[i] = qMax(self->observedRobotMax_[i], self->health_[i]);
+                }
+            }
             self->showHealth(self->health_);
             self->unitAge_.restart();
         }, Qt::QueuedConnection);
