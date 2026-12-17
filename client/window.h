@@ -194,7 +194,9 @@ private:
     QLabel *hudAllyBase_ = nullptr, *hudEnemyBase_ = nullptr;
     QLabel *hudAllyBaseName_ = nullptr, *hudEnemyBaseName_ = nullptr;
     QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudLeftScore_ = nullptr, *hudRightScore_ = nullptr;
+    HudCard *hudOutpostAllyCard_ = nullptr, *hudOutpostEnemyCard_ = nullptr;
     QLabel *hudOutpostAlly_ = nullptr, *hudOutpostEnemy_ = nullptr;
+    QLabel *hudOutpostAllyPct_ = nullptr, *hudOutpostEnemyPct_ = nullptr;
     TacticalBar *hudOutpostAllyBar_ = nullptr, *hudOutpostEnemyBar_ = nullptr;
     QLabel *hudStats_ = nullptr;
     QLabel *hudLink_ = nullptr;

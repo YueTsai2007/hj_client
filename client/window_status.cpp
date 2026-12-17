@@ -272,7 +272,7 @@ void Window::refreshSummary() {
         const auto respawnGold = field("RobotRespawnStatus", "goldCostForRespawn");
         const auto canPay = messageFields("RobotRespawnStatus").value(QStringLiteral("canPayForRespawn"));
         topBar_->setText(QStringLiteral(
-            "<span style='color:#8da0b3'>前哨</span> <span style='color:#ff5a67'>%1</span> : <span style='color:#3ea8ff'>%2</span>"
+            "<span style='color:#8da0b3'>前哨</span> <b style='color:#ff5a67'>%1</b> : <b style='color:#3ea8ff'>%2</b>"
             "　｜　<span style='color:#8da0b3'>经济</span> <span style='color:#ffc971'>%3</span>"
             "　｜　<span style='color:#8da0b3'>堡垒</span> %4 : %5"
             "　｜　<span style='color:#8da0b3'>买活</span> <span style='color:#ffc971'>%6</span> 金币 %7")

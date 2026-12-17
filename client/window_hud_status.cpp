@@ -34,8 +34,16 @@ void Window::updateCombatHud() {
         hudEnemyBigBar_->setStatusBadge(sig, vid);
     }
     if (hudSelfBar_) hudSelfBar_->setAccent(allyColor);
-    if (hudOutpostAllyBar_) hudOutpostAllyBar_->setAccent(allyColor);
-    if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setAccent(enemyColor);
+    if (hudOutpostAllyCard_) hudOutpostAllyCard_->setAccent(allyColor);
+    if (hudOutpostEnemyCard_) hudOutpostEnemyCard_->setAccent(enemyColor);
+    const auto setHudLabelColor = [](QLabel *lbl, const QColor &c) {
+        if (!lbl) return;
+        const QString hex = c.name();
+        if (lbl->property("hudColor").toString() == hex) return;
+        lbl->setProperty("hudColor", hex);
+        const int px = lbl->font().pixelSize() > 0 ? lbl->font().pixelSize() : 14;
+        lbl->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;").arg(hex).arg(px));
+    };
 
     // 基地大斜切总血条
     const auto unit = messageFields("GlobalUnitStatus");
@@ -79,11 +87,9 @@ void Window::updateCombatHud() {
             .arg(gold, tech, cpA, cpE, dmgA, dmgE, payGold, allyColor.name(), enemyColor.name()));
     }
 
-    // 前哨站血量
+    // 独立前哨站血量卡
     const auto outpostAlly = number(unit, blue ? "outpostBHealth" : "outpostRHealth", QStringLiteral("--"));
     const auto outpostEnemy = number(unit, blue ? "outpostRHealth" : "outpostBHealth", QStringLiteral("--"));
-    if (hudOutpostAlly_) hudOutpostAlly_->setText(outpostAlly);
-    if (hudOutpostEnemy_) hudOutpostEnemy_->setText(outpostEnemy);
     {
         bool okA = false, okE = false;
         const uint valA = outpostAlly.toUInt(&okA);
@@ -92,15 +98,44 @@ void Window::updateCombatHud() {
         if (okE) resolvedOutpostMax(valE);
     }
     const int outpostMax = resolvedOutpostMax();
-    const auto updateSmallBar = [](TacticalBar *bar, const QString &text, int maxVal) {
-        if (!bar) return;
+    const auto updateOutpost = [&](QLabel *valueLbl, QLabel *pctLbl, TacticalBar *bar, const QString &text, const QColor &accent) {
+        if (!bar || !valueLbl) return;
         bool ok = false;
         const uint v = text.toUInt(&ok);
-        if (ok && maxVal > 0 && v <= static_cast<uint>(maxVal)) bar->setRatio(static_cast<qreal>(v) / maxVal);
-        else bar->reset();
+        if (!ok || outpostMax <= 0 || v > static_cast<uint>(outpostMax)) {
+            bar->setAccent(accent);
+            bar->reset();
+            valueLbl->setText(ok ? QStringLiteral("%1 HP").arg(v) : QStringLiteral("-- HP"));
+            setHudLabelColor(valueLbl, ui_theme::kTextPrimary);
+            if (pctLbl) {
+                pctLbl->setText(QStringLiteral("--"));
+                setHudLabelColor(pctLbl, ui_theme::kTextSecondary);
+            }
+            return;
+        }
+        valueLbl->setText(QStringLiteral("%1 HP").arg(v));
+        if (v == 0) {
+            bar->setAccent(accent);
+            bar->reset();
+            setHudLabelColor(valueLbl, QColor("#ff7a86"));
+            if (pctLbl) {
+                pctLbl->setText(QStringLiteral("已击毁"));
+                setHudLabelColor(pctLbl, QColor("#ff7a86"));
+            }
+            return;
+        }
+        const qreal ratio = static_cast<qreal>(v) / outpostMax;
+        const bool low = ratio <= 0.30;
+        bar->setAccent(low ? ui_theme::kGoldLight : accent);
+        bar->setRatio(ratio);
+        setHudLabelColor(valueLbl, low ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
+        if (pctLbl) {
+            pctLbl->setText(QStringLiteral("%1%").arg(qRound(ratio * 100.0)));
+            setHudLabelColor(pctLbl, low ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
+        }
     };
-    updateSmallBar(hudOutpostAllyBar_, outpostAlly, outpostMax);
-    updateSmallBar(hudOutpostEnemyBar_, outpostEnemy, outpostMax);
+    updateOutpost(hudOutpostAlly_, hudOutpostAllyPct_, hudOutpostAllyBar_, outpostAlly, allyColor);
+    updateOutpost(hudOutpostEnemy_, hudOutpostEnemyPct_, hudOutpostEnemyBar_, outpostEnemy, enemyColor);
 
     // 计时与比分
     const auto game = messageFields("GameStatus");
@@ -189,14 +224,6 @@ void Window::updateCombatHud() {
     if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
 
     // 双方编队血条 + 每机弹量（robot_bullets）
-    const auto setHudLabelColor = [](QLabel *lbl, const QColor &c) {
-        if (!lbl) return;
-        const QString hex = c.name();
-        if (lbl->property("hudColor").toString() == hex) return;
-        lbl->setProperty("hudColor", hex);
-        const int px = lbl->font().pixelSize() > 0 ? lbl->font().pixelSize() : 14;
-        lbl->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;").arg(hex).arg(px));
-    };
     const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();
     int allyAlive = 0, enemyAlive = 0;
     const auto setSquadRow = [this, &bullets, &allyAlive, &enemyAlive, &setHudLabelColor](

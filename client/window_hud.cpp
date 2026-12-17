@@ -116,7 +116,62 @@ void Window::buildCombatView() {
     hudFonts_.append({hudTacticalStrip_, 11});
     stripLayout->addWidget(hudTacticalStrip_, 1);
 
-    // 4. 双方前哨与 4 机编队液态玻璃条（新增每机剩余弹量显示）
+    // 4. 独立双方前哨站液态玻璃卡片 + 4 机编队卡片
+    auto buildOutpost = [&](bool ally) {
+        const QColor accent = ally ? allyAccent : enemyAccent;
+        auto *card = makeCard(accent, false, 114);
+        auto *vbox = new QVBoxLayout(card);
+        vbox->setContentsMargins(12, 6, 12, 7);
+        vbox->setSpacing(5);
+
+        auto *top = new QHBoxLayout;
+        top->setSpacing(6);
+        auto *title = hudLabel(ally ? QStringLiteral("◆ 己方前哨站") : QStringLiteral("敌方前哨站 ◆"),
+                               11, accent.lighter(135), card, true);
+        auto *value = hudLabel(QStringLiteral("-- HP"), 24, primary, card, true);
+        auto *pct = hudLabel(QStringLiteral("--%"), 11, muted, card, true);
+        hudFonts_.append({title, 11});
+        hudFonts_.append({value, 24});
+        hudFonts_.append({pct, 11});
+
+        if (ally) {
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            pct->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            top->addWidget(title);
+            top->addStretch();
+            top->addWidget(value);
+            top->addWidget(pct);
+        } else {
+            value->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            pct->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            top->addWidget(pct);
+            top->addWidget(value);
+            top->addStretch();
+            top->addWidget(title);
+        }
+        vbox->addLayout(top);
+
+        auto *bar = new TacticalBar(card);
+        bar->setAccent(accent);
+        bar->setSkew(5.0);
+        bar->setFixedHeight(9);
+        vbox->addWidget(bar);
+
+        if (ally) {
+            hudOutpostAllyCard_ = card;
+            hudOutpostAlly_ = value;
+            hudOutpostAllyPct_ = pct;
+            hudOutpostAllyBar_ = bar;
+        } else {
+            hudOutpostEnemyCard_ = card;
+            hudOutpostEnemy_ = value;
+            hudOutpostEnemyPct_ = pct;
+            hudOutpostEnemyBar_ = bar;
+        }
+    };
+    buildOutpost(true);
+    buildOutpost(false);
+
     const QList<int> squadIds{1, 3, 4, 7};
     const QStringList squadNames{QStringLiteral("重装"), QStringLiteral("步兵"), QStringLiteral("步兵"), QStringLiteral("哨兵")};
     auto buildSquad = [&](bool ally, std::array<QLabel *, 4> &names, std::array<QLabel *, 4> &values, std::array<QLabel *, 4> &ammos, std::array<TacticalBar *, 4> &bars) {
@@ -125,31 +180,6 @@ void Window::buildCombatView() {
         column->setContentsMargins(10, 6, 10, 6);
         column->setSpacing(3);
         const QColor accent = ally ? allyAccent : enemyAccent;
-        {
-            auto *row = new QHBoxLayout;
-            row->setSpacing(6);
-            auto *name = hudLabel(QStringLiteral("前哨站"), 10, muted, strip, true);
-            name->setFixedWidth(56);
-            hudFonts_.append({name, 10});
-            auto *bar = new TacticalBar(strip);
-            bar->setAccent(accent);
-            bar->setFixedHeight(6);
-            auto *value = hudLabel(QStringLiteral("--"), 10, primary, strip, true);
-            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            value->setFixedWidth(42);
-            auto *tag = hudLabel(QStringLiteral("HP"), 9, muted, strip);
-            tag->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            tag->setFixedWidth(48);
-            hudFonts_.append({value, 10});
-            hudFonts_.append({tag, 9});
-            row->addWidget(name);
-            row->addWidget(bar, 1);
-            row->addWidget(value);
-            row->addWidget(tag);
-            column->addLayout(row);
-            if (ally) { hudOutpostAlly_ = value; hudOutpostAllyBar_ = bar; }
-            else { hudOutpostEnemy_ = value; hudOutpostEnemyBar_ = bar; }
-        }
         for (int i = 0; i < 4; ++i) {
             auto *row = new QHBoxLayout;
             row->setSpacing(6);
@@ -410,20 +440,31 @@ void Window::layoutCombatHud(const QRectF &content) {
         hudTacticalStripCard_->setGeometry((W - stripW) / 2, margin + clockH + sc(6), stripW, stripH);
     }
 
-    // 两侧编队条（含血量 + 剩余弹量）
+    // 两侧独立前哨站卡 + 4机编队条
     const int squadW = qMax(248, sc(330));
-    const int squadH = qMax(138, sc(168));
+    const int outpostH = qMax(52, sc(60));
+    const int squadH = qMax(110, sc(132));
+    const int outpostY = margin + topH + gap;
+    const int squadY = outpostY + outpostH + gap;
+    if (hudOutpostAllyCard_) {
+        hudOutpostAllyCard_->setVisible(!focusMode_);
+        hudOutpostAllyCard_->setGeometry(margin, outpostY, squadW, outpostH);
+    }
+    if (hudOutpostEnemyCard_) {
+        hudOutpostEnemyCard_->setVisible(!focusMode_);
+        hudOutpostEnemyCard_->setGeometry(W - margin - squadW, outpostY, squadW, outpostH);
+    }
     if (hudAllySquad_) {
         hudAllySquad_->setVisible(!focusMode_);
-        hudAllySquad_->setGeometry(margin, margin + topH + gap, squadW, squadH);
+        hudAllySquad_->setGeometry(margin, squadY, squadW, squadH);
     }
     if (hudEnemySquad_) {
         hudEnemySquad_->setVisible(!focusMode_);
-        hudEnemySquad_->setGeometry(W - margin - squadW, margin + topH + gap, squadW, squadH);
+        hudEnemySquad_->setGeometry(W - margin - squadW, squadY, squadW, squadH);
     }
 
     // 左右侧栏延伸模块（仅当高度充裕且非专注模式时显示，绝不侵占中心瞄准区）
-    const int sideTopY = margin + topH + gap + squadH + gap;
+    const int sideTopY = squadY + squadH + gap;
     const bool showLeftExtra = !focusMode_ && H >= 700 && W >= 1100;
     const int econH = qMax(146, sc(176));
     const int teleH = qMax(134, sc(156));
@@ -498,6 +539,8 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
     for (auto *card : hudCards_)
         card->setRadius(qMax(10.0, 14.0 * hudScale_));
+    if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
+    if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
     if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(4, sc(7)));
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
 }
