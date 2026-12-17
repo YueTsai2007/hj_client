@@ -441,34 +441,37 @@ void LargeSkewedHealthBar::paintEvent(QPaintEvent *) {
         p.save();
         p.setClipPath(segPath);
 
-        // 掉血金色/白热残影
+        // 掉血金色/白热残影（沿斜切平行四边形边缘裁切）
         if (segTrail > segFill + 0.01) {
-            const qreal tw = (segW + segSkew) * segTrail;
-            const QRectF tr = right_
-                ? QRectF(x1 + segSkew - tw, trackRect.top(), tw, trackH)
-                : QRectF(x0, trackRect.top(), tw, trackH);
-            p.fillRect(tr, QColor(255, 224, 163, 210));
+            const qreal tx0 = right_ ? (x1 - segW * segTrail) : x0;
+            const qreal tx1 = right_ ? x1 : (x0 + segW * segTrail);
+            p.fillPath(makeSkewPath(tx0, tx1), QColor(255, 224, 163, 210));
         }
 
-        // 主能量格填充（横向渐变 + 顶部液态高光）
+        // 主能量格填充（平行四边形斜切填充 + 顶部液态高光）
         if (segFill > 0.005) {
-            const qreal fw = (segW + segSkew) * segFill;
-            const QRectF fr = right_
-                ? QRectF(x1 + segSkew - fw, trackRect.top(), fw, trackH)
-                : QRectF(x0, trackRect.top(), fw, trackH);
-            QLinearGradient g(fr.topLeft(), fr.bottomLeft());
+            const qreal fx0 = right_ ? (x1 - segW * segFill) : x0;
+            const qreal fx1 = right_ ? x1 : (x0 + segW * segFill);
+            const QPainterPath fillPath = makeSkewPath(fx0, fx1);
+            QLinearGradient g(QPointF(0, trackRect.top()), QPointF(0, trackRect.bottom()));
             g.setColorAt(0.0, accent_.lighter(135));
             g.setColorAt(0.45, accent_);
             g.setColorAt(1.0, accent_.darker(130));
-            p.fillRect(fr, g);
+            p.fillPath(fillPath, g);
 
             // 顶部细高光条
-            p.fillRect(QRectF(fr.left(), fr.top(), fr.width(), trackH * 0.30), QColor(255, 255, 255, 78));
+            p.save();
+            p.setClipPath(fillPath, Qt::IntersectClip);
+            p.fillRect(QRectF(x0, trackRect.top(), segW + segSkew, trackH * 0.30), QColor(255, 255, 255, 78));
+            p.restore();
 
-            // 如果这是正在消耗的边缘格，绘制白热光刃前沿
+            // 如果这是正在消耗的边缘格，绘制平行于斜边的白热光刃前沿
             if (segFill > 0.02 && segFill < 0.99) {
-                const qreal edgeX = right_ ? fr.left() : fr.right() - 2.0;
-                p.fillRect(QRectF(edgeX, trackRect.top(), 2.5, trackH), QColor(255, 255, 255, 235));
+                const qreal edgeW = qMin(2.5, fx1 - fx0);
+                const QPainterPath edgePath = right_
+                    ? makeSkewPath(fx0, fx0 + edgeW)
+                    : makeSkewPath(fx1 - edgeW, fx1);
+                p.fillPath(edgePath, QColor(255, 255, 255, 235));
             }
         }
         p.restore();

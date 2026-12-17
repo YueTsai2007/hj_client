@@ -75,8 +75,7 @@ void Window::setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QStri
     bool currentOk = false;
     const auto current = health.toUInt(&currentOk);
     const int configuredMaximum = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP");
-    const int maximum = configuredMaximum > 0 ? configuredMaximum
-        : demoMode_ ? 5000 : 0;
+    const int maximum = configuredMaximum > 0 ? configuredMaximum : 5000;
     label->setText(health);
     const bool valid = currentOk && maximum > 0 && current <= static_cast<uint>(maximum);
     bar->setHealth(health, valid ? qreal(current) / maximum : 0.0, valid);

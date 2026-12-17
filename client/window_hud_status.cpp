@@ -14,17 +14,18 @@ void Window::updateCombatHud() {
         if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
         return value.isString() ? value.toString() : fallback;
     };
+    const bool unknownSide = ownSide_ < 0;
     const bool blue = ownSide_ == 1;
-    const QColor allyColor = blue ? ui_theme::kBlue : ui_theme::kRed;
-    const QColor enemyColor = blue ? ui_theme::kRed : ui_theme::kBlue;
+    const QColor allyColor = unknownSide ? QColor("#a6b7bd") : (blue ? ui_theme::kBlue : ui_theme::kRed);
+    const QColor enemyColor = unknownSide ? QColor("#a6b7bd") : (blue ? ui_theme::kRed : ui_theme::kBlue);
 
     if (hudAllyBigBar_) {
         hudAllyBigBar_->setAccent(allyColor);
-        hudAllyBigBar_->setTitle(blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地"));
+        hudAllyBigBar_->setTitle(unknownSide ? QStringLiteral("己方基地") : (blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地")));
     }
     if (hudEnemyBigBar_) {
         hudEnemyBigBar_->setAccent(enemyColor);
-        hudEnemyBigBar_->setTitle(blue ? QStringLiteral("红方基地") : QStringLiteral("蓝方基地"));
+        hudEnemyBigBar_->setTitle(unknownSide ? QStringLiteral("敌方基地") : (blue ? QStringLiteral("红方基地") : QStringLiteral("蓝方基地")));
         const double fps = combatVideo_ ? combatVideo_->videoFps() : 0.0;
         const QString sig = connected_ ? QStringLiteral("● 裁判在线") : QStringLiteral("● 裁判离线");
         const QString vid = frameAge_.isValid() && fps > 0.5
@@ -43,7 +44,7 @@ void Window::updateCombatHud() {
     const auto baseAlly = number(unit, "baseHealth", QStringLiteral("--"));
     const auto baseEnemy = number(unit, "enemyBaseHealth", QStringLiteral("--"));
     const int baseMax = qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") > 0
-        ? qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") : demoMode_ ? 5000 : 0;
+        ? qEnvironmentVariableIntValue("HJ_BASE_MAX_HP") : 5000;
     const auto updateBigBar = [baseMax](LargeSkewedHealthBar *bar, const QString &text) {
         if (!bar) return;
         bool ok = false;
