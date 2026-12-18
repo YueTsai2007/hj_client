@@ -231,6 +231,9 @@ private:
     std::array<TacticalBar *, 4> hudAllyHpBar_{}, hudEnemyHpBar_{};
     QVector<HudCard *> hudCards_;
     QVector<QPair<QLabel *, int>> hudFonts_;
+    QRectF lastHudContent_;
+    int hudBuffRows_ = 0;
+    int hudMechRows_ = 2;
     qreal hudScale_ = 1.0;
     int minimapMode_ = 0;   // 0=右下角小地图, 1=展开战术大地图, 2=收起隐藏（M 键切换）
     std::atomic<bool> refreshPending_{false};

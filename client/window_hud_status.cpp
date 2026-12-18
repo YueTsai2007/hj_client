@@ -102,7 +102,8 @@ void Window::updateCombatHud() {
     updateBigBar(hudAllyBigBar_, baseAlly);
     updateBigBar(hudEnemyBigBar_, baseEnemy);
 
-    // 顶部战局经济 / 科技 / 加密 / 买活状态微条（不与左侧战局态势重复）
+    const auto px = [this](int base) { return qMax(11, qRound(base * qMax(0.82, hudScale_))); };
+    // 顶部战局经济 / 科技 / 加密 / 买活状态微条（突出中号关键数字）
     const auto logistics = freshFields("GlobalLogisticsStatus");
     const auto respawn = freshFields("RobotRespawnStatus");
     if (hudTacticalStrip_) {
@@ -112,14 +113,14 @@ void Window::updateCombatHud() {
         const auto payGold = number(respawn, "goldCostForRespawn", QStringLiteral("--"));
         const auto canPay = respawn.value(QStringLiteral("canPayForRespawn"));
         const QString buyState = !canPay.isBool() ? QString()
-            : canPay.toBool() ? QStringLiteral(" <span style='color:#5ce6a0'>(可买)</span>")
-                              : QStringLiteral(" <span style='color:#8ea3b8'>(不可买)</span>");
+            : canPay.toBool() ? QStringLiteral(" <span style='color:#5ce6a0;font-size:%1px'>(可买)</span>").arg(px(12))
+                              : QStringLiteral(" <span style='color:#8ea3b8;font-size:%1px'>(不可买)</span>").arg(px(12));
         hudTacticalStrip_->setText(QStringLiteral(
-            "<span style='color:#9cb0c5'>经济</span> <b style='color:#ffc971'>%1</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>科技</span> <b style='color:#3ce8ff'>Lv.%2</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>加密</span> <b style='color:#ffc971'>Lv.%3</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5'>买活</span> <b style='color:#ffc971'>%4</b>%5")
-            .arg(gold, tech, enc, payGold, buyState));
+            "<span style='color:#9cb0c5;font-size:%6px'>经济</span> <b style='color:#ffc971;font-size:%7px'>%1</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>科技</span> <b style='color:#3ce8ff;font-size:%7px'>Lv.%2</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>加密</span> <b style='color:#ffc971;font-size:%7px'>Lv.%3</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>买活</span> <b style='color:#ffc971;font-size:%7px'>%4</b>%5")
+            .arg(gold, tech, enc, payGold, buyState).arg(px(12)).arg(px(17)));
     }
 
     // 独立前哨站血量卡 + 阵地控制状态
@@ -338,11 +339,24 @@ void Window::updateCombatHud() {
     const QString maxHeatStr = maxHeatVal.isDouble() ? QString::number(maxHeatVal.toInt()) : QStringLiteral("--");
     if (heatVal.isDouble() && maxHeatVal.isDouble() && maxHeatVal.toDouble() > 0.0)
         heatRatio = heatVal.toDouble() / maxHeatVal.toDouble();
-    if (hudSelfAmmoLbl_) hudSelfAmmoLbl_->setText(QStringLiteral("弹量 %1 发").arg(ammo));
-    if (hudSelfHeatLbl_) hudSelfHeatLbl_->setText(QStringLiteral("热量 %1 / %2").arg(heatStr, maxHeatStr));
+    if (hudSelfAmmoLbl_) {
+        hudSelfAmmoLbl_->setText(QStringLiteral(
+            "<span style='color:#9cb0c5;font-size:%2px'>弹量 </span>"
+            "<b style='color:#ffc971;font-size:%3px'>%1</b>"
+            "<span style='color:#9cb0c5;font-size:%2px'> 发</span>")
+            .arg(ammo).arg(px(12)).arg(px(19)));
+    }
+    const QColor heatCol = heatRatio > 0.78 ? ui_theme::kRed : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
+    if (hudSelfHeatLbl_) {
+        hudSelfHeatLbl_->setText(QStringLiteral(
+            "<span style='color:#9cb0c5;font-size:%4px'>热量 </span>"
+            "<b style='color:%3;font-size:%5px'>%1</b>"
+            "<span style='color:#8ea3b8;font-size:%6px'> / %2</span>")
+            .arg(heatStr, maxHeatStr, heatCol.name()).arg(px(12)).arg(px(17)).arg(px(13)));
+    }
     if (hudSelfHeatBar_) {
         if (heatRatio >= 0.0) {
-            hudSelfHeatBar_->setAccent(heatRatio > 0.78 ? ui_theme::kRed : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan);
+            hudSelfHeatBar_->setAccent(heatCol);
             hudSelfHeatBar_->setRatio(heatRatio);
         } else {
             hudSelfHeatBar_->reset();
@@ -355,17 +369,24 @@ void Window::updateCombatHud() {
     const int maxBuf = maxBufVal.isDouble() && maxBufVal.toInt() > 0
         ? maxBufVal.toInt()
         : (bufVal.isDouble() && bufVal.toInt() <= 60 ? 60 : 0);
+    const qreal bufRatio = (bufVal.isDouble() && maxBuf > 0 && bufVal.toDouble() <= maxBuf)
+        ? (bufVal.toDouble() / maxBuf)
+        : -1.0;
+    const QColor bufCol = bufRatio < 0.0 ? ui_theme::kTextPrimary
+        : bufRatio <= 0.25 ? ui_theme::kRed : bufRatio <= 0.55 ? ui_theme::kGoldLight : ui_theme::kGreen;
     if (hudSelfBufferLbl_) {
-        hudSelfBufferLbl_->setText(bufVal.isDouble()
-            ? (maxBuf > 0 ? QStringLiteral("底盘缓冲 %1 / %2 J").arg(bufVal.toInt()).arg(maxBuf)
-                          : QStringLiteral("底盘缓冲 %1 / -- J").arg(bufVal.toInt()))
-            : QStringLiteral("底盘缓冲 -- / -- J"));
+        const QString curBufStr = bufVal.isDouble() ? QString::number(bufVal.toInt()) : QStringLiteral("--");
+        const QString maxBufStr = maxBuf > 0 ? QString::number(maxBuf) : QStringLiteral("--");
+        hudSelfBufferLbl_->setText(QStringLiteral(
+            "<span style='color:#9cb0c5;font-size:%4px'>底盘缓冲 </span>"
+            "<b style='color:%3;font-size:%5px'>%1</b>"
+            "<span style='color:#8ea3b8;font-size:%6px'> / %2 J</span>")
+            .arg(curBufStr, maxBufStr, bufCol.name()).arg(px(12)).arg(px(17)).arg(px(13)));
     }
     if (hudSelfBufferBar_) {
-        if (bufVal.isDouble() && maxBuf > 0 && bufVal.toDouble() <= maxBuf) {
-            const qreal r = bufVal.toDouble() / maxBuf;
-            hudSelfBufferBar_->setAccent(r <= 0.25 ? ui_theme::kRed : r <= 0.55 ? ui_theme::kGoldLight : ui_theme::kGreen);
-            hudSelfBufferBar_->setRatio(r);
+        if (bufRatio >= 0.0) {
+            hudSelfBufferBar_->setAccent(bufCol);
+            hudSelfBufferBar_->setRatio(bufRatio);
         } else {
             hudSelfBufferBar_->reset();
         }
@@ -529,20 +550,25 @@ void Window::updateCombatHud() {
             if (healthKnown && hpA + hpE > 0) hudTeamHpBar_->setRatio(static_cast<qreal>(hpA) / (hpA + hpE));
             else hudTeamHpBar_->reset();
         }
-        const auto comparison = [](bool known, qint64 ours, qint64 theirs) {
+        const auto comparison = [&px](bool known, qint64 ours, qint64 theirs) {
             if (!known) return QStringLiteral("--");
             const auto delta = ours - theirs;
-            return QStringLiteral("%1 : %2 &nbsp;<b style='color:%3'>(%4%5)</b>")
+            return QStringLiteral(
+                "<b style='color:#f2f7fc;font-size:%6px'>%1</b>"
+                "<span style='color:#8ea3b8;font-size:%7px'> : %2</span> &nbsp;"
+                "<b style='color:%3;font-size:%6px'>(%4%5)</b>")
                 .arg(ours).arg(theirs)
                 .arg(delta >= 0 ? "#5ce6a0" : "#ff7284", delta > 0 ? "+" : "")
-                .arg(delta);
+                .arg(delta).arg(px(15)).arg(px(13));
         };
         hudComparisons_[0]->setText(comparison(cpKnown, cpA, cpE));
         hudComparisons_[1]->setText(comparison(damageKnown, dmgA, dmgE));
         hudComparisons_[2]->setText(comparison(healthKnown, hpA, hpE));
     }
 
-    // 更新左侧本机增益与补给卡（已按本机 robot_id 过滤 Buff + 远程补给 + 脱战/缓冲）
+    bool needRelayout = false;
+
+    // 更新左侧按需本机激活增益卡（无增益时自动隐藏，零占空）
     if (hudTelemetryBody_) {
         const qint64 now = monotonicMs();
         for (auto it = ownBuffs_.begin(); it != ownBuffs_.end();) {
@@ -562,7 +588,7 @@ void Window::updateCombatHud() {
             default: return QStringLiteral("增益 #%1").arg(type);
             }
         };
-        QString html = QStringLiteral("<table width='100%' cellspacing='2'>");
+        QString html = QStringLiteral("<table width='100%' cellspacing='1'>");
         int buffCount = 0;
         for (const auto &kv : ownBuffs_) {
             if (buffCount >= 3) break;
@@ -570,28 +596,21 @@ void Window::updateCombatHud() {
             const qint64 elapsedSec = qMax<qint64>(0, (now - b.tick) / 1000);
             const int remSec = qMax(0, b.leftSec - static_cast<int>(elapsedSec));
             const QString col = b.type == 4 ? QStringLiteral("#ff6b77") : QStringLiteral("#5ce6a0");
-            html += QStringLiteral("<tr><td style='color:#9cb0c5'>%1</td><td align='right'><b style='color:%2'>Lv.%3 · %4s</b></td></tr>")
-                .arg(buffName(b.type), col).arg(b.level).arg(remSec);
+            html += QStringLiteral(
+                "<tr><td style='color:#9cb0c5;font-size:%5px'>%1</td>"
+                "<td align='right'><b style='color:%2;font-size:%6px'>Lv.%3 · %4s</b></td></tr>")
+                .arg(buffName(b.type), col).arg(b.level).arg(remSec).arg(px(12)).arg(px(15));
             ++buffCount;
         }
-        if (buffCount == 0) {
-            html += QStringLiteral("<tr><td style='color:#9cb0c5'>激活增益</td><td align='right' style='color:#8ea3b8'>当前无本机增益</td></tr>");
+        html += QStringLiteral("</table>");
+        if (buffCount > 0) hudTelemetryBody_->setText(html);
+        if (hudBuffRows_ != buffCount) {
+            hudBuffRows_ = buffCount;
+            needRelayout = true;
         }
-        const QString remoteStr = (!healOkVal.isBool() && !ammoOkVal.isBool())
-            ? QStringLiteral("<span style='color:#8ea3b8'>--</span>")
-            : QStringLiteral("<b style='color:%1'>血</b> / <b style='color:%2'>弹</b>")
-                .arg(healReady ? "#5ce6a0" : "#5f6f80", ammoReady ? "#3ce8ff" : "#5f6f80");
-        const QString oocStr = !dynamic.value(QStringLiteral("isOutOfCombat")).isBool() ? QStringLiteral("--")
-            : dynamic.value(QStringLiteral("isOutOfCombat")).toBool() ? QStringLiteral("<b style='color:#5ce6a0'>已脱战</b>")
-            : QStringLiteral("<b style='color:#ffc971'>%1s</b>").arg(dynamic.value(QStringLiteral("outOfCombatCountdown")).toInt(0));
-        html += QStringLiteral(
-            "<tr><td style='color:#9cb0c5'>远程补给</td><td align='right'>%1</td></tr>"
-            "<tr><td style='color:#9cb0c5'>脱战状态</td><td align='right'>%2</td></tr>"
-            "</table>").arg(remoteStr, oocStr);
-        hudTelemetryBody_->setText(html);
     }
 
-    // 更新右侧战场机制与机关卡（全中文状态语义，消除裸数字）
+    // 更新右侧战场机制与机关卡（全中文状态语义 + 动态高度，去掉无数据空占位行）
     if (hudMechBody_) {
         const auto mech = freshFields("GlobalSpecialMechanism");
         const auto ids = mech.value(QStringLiteral("mechanismId")).toArray();
@@ -607,7 +626,7 @@ void Window::updateCombatHud() {
             default: return QString();
             }
         };
-        QString html = QStringLiteral("<table width='100%' cellspacing='2'>");
+        QString html = QStringLiteral("<table width='100%' cellspacing='1'>");
         int count = 0;
         for (int i = 0; i < ids.size() && i < times.size(); ++i) {
             const int id = ids.at(i).toInt();
@@ -618,17 +637,12 @@ void Window::updateCombatHud() {
             if (id >= 3) {
                 const QString col = sec > 0 ? QStringLiteral("#5ce6a0") : sec < 0 ? QStringLiteral("#ff6b77") : QStringLiteral("#9cb0c5");
                 const QString dir = sec > 0 ? QStringLiteral("己方推进") : sec < 0 ? QStringLiteral("对方推进") : QStringLiteral("僵持");
-                val = QStringLiteral("<b style='color:%1'>%2 %3s</b>").arg(col, dir).arg(qAbs(sec));
+                val = QStringLiteral("<b style='color:%1;font-size:%4px'>%2 %3s</b>").arg(col, dir).arg(qAbs(sec)).arg(px(15));
             } else {
-                val = QStringLiteral("<b style='color:#ffc971'>%1s</b>").arg(sec);
+                val = QStringLiteral("<b style='color:#ffc971;font-size:%2px'>%1s</b>").arg(sec).arg(px(15));
             }
-            html += QStringLiteral("<tr><td style='color:#ffc971'>▍ %1</td><td align='right'>%2</td></tr>").arg(nm, val);
+            html += QStringLiteral("<tr><td style='color:#ffc971;font-size:%3px'>▍ %1</td><td align='right'>%2</td></tr>").arg(nm, val).arg(px(12));
             ++count;
-        }
-        if (count == 0) {
-            html += !mech.isEmpty()
-                ? QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>当前无激活特殊机制</td></tr>")
-                : QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>等待机制数据</td></tr>");
         }
         const auto coreObj = freshFields("TechCoreMotionStateSync");
         const auto runeObj = freshFields("RuneStatusSync");
@@ -681,9 +695,17 @@ void Window::updateCombatHud() {
             lastDartOpen_ = open;
         }
         html += QStringLiteral(
-            "<tr><td style='color:#9cb0c5'>科技核心</td><td align='right'><b style='color:#3ce8ff'>%1</b></td></tr>"
-            "<tr><td style='color:#9cb0c5'>能量机关</td><td align='right'><b style='color:#ffc971'>%2</b></td></tr>"
-            "</table>").arg(coreLabel, runeLabel);
+            "<tr><td style='color:#9cb0c5;font-size:%3px'>科技核心</td><td align='right'><b style='color:#3ce8ff;font-size:%4px'>%1</b></td></tr>"
+            "<tr><td style='color:#9cb0c5;font-size:%3px'>能量机关</td><td align='right'><b style='color:#ffc971;font-size:%4px'>%2</b></td></tr>"
+            "</table>").arg(coreLabel, runeLabel).arg(px(12)).arg(px(15));
         hudMechBody_->setText(html);
+        const int newMechRows = 2 + count;
+        if (hudMechRows_ != newMechRows) {
+            hudMechRows_ = newMechRows;
+            needRelayout = true;
+        }
+    }
+    if (needRelayout && !lastHudContent_.isEmpty()) {
+        layoutCombatHud(lastHudContent_);
     }
 }

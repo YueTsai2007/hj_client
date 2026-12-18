@@ -129,10 +129,10 @@ void Window::buildCombatView() {
         auto *title = hudLabel(ally ? QStringLiteral("◆ 己方前哨站") : QStringLiteral("敌方前哨站 ◆"),
                                11, accent.lighter(135), card, true);
         auto *value = hudLabel(QStringLiteral("-- HP"), 24, primary, card, true);
-        auto *pct = hudLabel(QStringLiteral("--%"), 11, muted, card, true);
+        auto *pct = hudLabel(QStringLiteral("--%"), 17, muted, card, true);
         hudFonts_.append({title, 11});
         hudFonts_.append({value, 24});
-        hudFonts_.append({pct, 11});
+        hudFonts_.append({pct, 17});
 
         if (ally) {
             value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -197,23 +197,23 @@ void Window::buildCombatView() {
             auto *bar = new TacticalBar(strip);
             bar->setAccent(accent);
             bar->setFixedHeight(4);
-            values[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--"), 10, primary, strip, true);
+            values[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--"), 17, primary, strip, true);
             values[static_cast<size_t>(i)]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            values[static_cast<size_t>(i)]->setFixedWidth(42);
+            values[static_cast<size_t>(i)]->setFixedWidth(50);
             bars[static_cast<size_t>(i)] = bar;
             row->addWidget(name);
             row->addWidget(bar, 1);
             row->addWidget(values[static_cast<size_t>(i)]);
             if (ally) {
-                ammos[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--发"), 9, ui_theme::kGoldLight, strip);
+                ammos[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--发"), 13, ui_theme::kGoldLight, strip, true);
                 ammos[static_cast<size_t>(i)]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-                ammos[static_cast<size_t>(i)]->setFixedWidth(48);
-                hudFonts_.append({ammos[static_cast<size_t>(i)], 9});
+                ammos[static_cast<size_t>(i)]->setFixedWidth(54);
+                hudFonts_.append({ammos[static_cast<size_t>(i)], 13});
                 row->addWidget(ammos[static_cast<size_t>(i)]);
             } else {
                 ammos[static_cast<size_t>(i)] = nullptr;
             }
-            hudFonts_.append({values[static_cast<size_t>(i)], 10});
+            hudFonts_.append({values[static_cast<size_t>(i)], 17});
             column->addLayout(row);
         }
         if (ally) hudAllySquad_ = strip;
@@ -230,13 +230,13 @@ void Window::buildCombatView() {
 
     auto *selfHeader = new QHBoxLayout;
     selfHeader->setSpacing(8);
-    hudSelfLevelLbl_ = hudLabel(QStringLiteral("Lv.--"), 12, ui_theme::kGoldLight, hudSelfCard_, true);
-    hudSelfSupplyLbl_ = hudLabel(QStringLiteral("远程 --"), 10, muted, hudSelfCard_, true);
-    hudSelfBuffLbl_ = hudLabel(QStringLiteral("待机"), 10, ui_theme::kGreen, hudSelfCard_, true);
+    hudSelfLevelLbl_ = hudLabel(QStringLiteral("Lv.--"), 17, ui_theme::kGoldLight, hudSelfCard_, true);
+    hudSelfSupplyLbl_ = hudLabel(QStringLiteral("远程 --"), 11, muted, hudSelfCard_, true);
+    hudSelfBuffLbl_ = hudLabel(QStringLiteral("待机"), 16, ui_theme::kGreen, hudSelfCard_, true);
     hudSelfBuffLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfLevelLbl_, 12});
-    hudFonts_.append({hudSelfSupplyLbl_, 10});
-    hudFonts_.append({hudSelfBuffLbl_, 10});
+    hudFonts_.append({hudSelfLevelLbl_, 17});
+    hudFonts_.append({hudSelfSupplyLbl_, 11});
+    hudFonts_.append({hudSelfBuffLbl_, 16});
     selfHeader->addWidget(hudSelfLevelLbl_);
     selfHeader->addWidget(hudSelfSupplyLbl_);
     selfHeader->addStretch();
@@ -244,11 +244,13 @@ void Window::buildCombatView() {
 
     auto *ammoHeatHead = new QHBoxLayout;
     ammoHeatHead->setSpacing(8);
-    hudSelfAmmoLbl_ = hudLabel(QStringLiteral("弹量 --"), 12, ui_theme::kGoldLight, hudSelfCard_, true);
-    hudSelfHeatLbl_ = hudLabel(QStringLiteral("热量 -- / --"), 10, muted, hudSelfCard_);
+    hudSelfAmmoLbl_ = hudLabel(QStringLiteral("弹量 --"), 16, ui_theme::kGoldLight, hudSelfCard_, true);
+    hudSelfAmmoLbl_->setTextFormat(Qt::RichText);
+    hudSelfHeatLbl_ = hudLabel(QStringLiteral("热量 -- / --"), 13, muted, hudSelfCard_);
+    hudSelfHeatLbl_->setTextFormat(Qt::RichText);
     hudSelfHeatLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfAmmoLbl_, 12});
-    hudFonts_.append({hudSelfHeatLbl_, 10});
+    hudFonts_.append({hudSelfAmmoLbl_, 16});
+    hudFonts_.append({hudSelfHeatLbl_, 13});
     ammoHeatHead->addWidget(hudSelfAmmoLbl_);
     ammoHeatHead->addStretch();
     ammoHeatHead->addWidget(hudSelfHeatLbl_);
@@ -257,8 +259,9 @@ void Window::buildCombatView() {
     hudSelfHeatBar_->setAccent(ui_theme::kCyan);
     hudSelfHeatBar_->setFixedHeight(6);
 
-    hudSelfBufferLbl_ = hudLabel(QStringLiteral("底盘缓冲 -- / -- J"), 10, muted, hudSelfCard_);
-    hudFonts_.append({hudSelfBufferLbl_, 10});
+    hudSelfBufferLbl_ = hudLabel(QStringLiteral("底盘缓冲 -- / -- J"), 13, muted, hudSelfCard_);
+    hudSelfBufferLbl_->setTextFormat(Qt::RichText);
+    hudFonts_.append({hudSelfBufferLbl_, 13});
     hudSelfBufferBar_ = new TacticalBar(hudSelfCard_);
     hudSelfBufferBar_->setAccent(ui_theme::kGreen);
     hudSelfBufferBar_->setFixedHeight(5);
@@ -284,13 +287,13 @@ void Window::buildCombatView() {
     hudSelfBar_ = new TacticalBar(hudSelfHpCard_);
     hudSelfBar_->setAccent(allyAccent);
     hudSelfBar_->setFixedHeight(11);
-    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 24, primary, hudSelfHpCard_, true);
+    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 26, primary, hudSelfHpCard_, true);
     hudSelfHp_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudSelfHpPct_ = hudLabel(QStringLiteral("--"), 13, ui_theme::kTextSecondary, hudSelfHpCard_, true);
+    hudSelfHpPct_ = hudLabel(QStringLiteral("--"), 18, ui_theme::kTextSecondary, hudSelfHpCard_, true);
     hudSelfHpPct_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     hudFonts_.append({hudSelfHpTag_, 11});
-    hudFonts_.append({hudSelfHp_, 24});
-    hudFonts_.append({hudSelfHpPct_, 13});
+    hudFonts_.append({hudSelfHp_, 26});
+    hudFonts_.append({hudSelfHpPct_, 18});
     hpLayout->addWidget(hudSelfHpTag_);
     hpLayout->addWidget(hudSelfBar_, 1);
     hpLayout->addWidget(hudSelfHp_);
@@ -321,19 +324,20 @@ void Window::buildCombatView() {
     {
         hudEconPanel_ = makeCard(ui_theme::kGold, false, 104);
         auto *el = new QVBoxLayout(hudEconPanel_);
-        el->setContentsMargins(12, 8, 12, 8);
-        el->setSpacing(5);
+        el->setContentsMargins(12, 7, 12, 7);
+        el->setSpacing(3);
         auto *title = hudLabel(QStringLiteral("战局态势"), 10, ui_theme::kGoldLight, hudEconPanel_, true);
         hudFonts_.append({title, 10});
         el->addWidget(title);
 
         auto addDuelBar = [&](const QString &name, QLabel *&value, TacticalBar *&bar) {
             auto *row = new QHBoxLayout;
-            auto *caption = hudLabel(name, 14, muted, hudEconPanel_);
-            value = hudLabel("--", 14, primary, hudEconPanel_);
+            auto *caption = hudLabel(name, 11, muted, hudEconPanel_);
+            value = hudLabel("--", 16, primary, hudEconPanel_, true);
+            value->setTextFormat(Qt::RichText);
             value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            hudFonts_.append({caption, 10});
-            hudFonts_.append({value, 11});
+            hudFonts_.append({caption, 11});
+            hudFonts_.append({value, 16});
             row->addWidget(caption);
             row->addWidget(value, 1);
             bar = new TacticalBar(hudEconPanel_);
@@ -348,30 +352,33 @@ void Window::buildCombatView() {
     {
         hudTelemetryPanel_ = makeCard(ui_theme::kCyan, false, 104);
         auto *tl = new QVBoxLayout(hudTelemetryPanel_);
-        tl->setContentsMargins(12, 8, 12, 8);
-        tl->setSpacing(5);
-        auto *title = hudLabel(QStringLiteral("本机增益与补给"), 10, ui_theme::kCyan, hudTelemetryPanel_, true);
+        tl->setContentsMargins(12, 7, 12, 7);
+        tl->setSpacing(4);
+        auto *title = hudLabel(QStringLiteral("本机激活增益"), 10, ui_theme::kCyan, hudTelemetryPanel_, true);
         hudFonts_.append({title, 10});
-        hudTelemetryBody_ = hudLabel(QStringLiteral("等待增益与补给数据..."), 11, primary, hudTelemetryPanel_);
+        hudTelemetryBody_ = hudLabel(QString(), 12, primary, hudTelemetryPanel_);
         hudTelemetryBody_->setTextFormat(Qt::RichText);
         hudTelemetryBody_->setWordWrap(true);
-        hudFonts_.append({hudTelemetryBody_, 11});
+        hudTelemetryBody_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        hudFonts_.append({hudTelemetryBody_, 12});
         tl->addWidget(title);
         tl->addWidget(hudTelemetryBody_, 1);
+        hudTelemetryPanel_->hide();
     }
 
     // 右侧机制卡与按需显示的快捷键说明。
     {
         hudMechPanel_ = makeCard(ui_theme::kGold, false, 104);
         auto *ml = new QVBoxLayout(hudMechPanel_);
-        ml->setContentsMargins(12, 8, 12, 8);
-        ml->setSpacing(5);
+        ml->setContentsMargins(12, 7, 12, 7);
+        ml->setSpacing(4);
         auto *title = hudLabel(QStringLiteral("战场机制与机关"), 10, ui_theme::kGoldLight, hudMechPanel_, true);
         hudFonts_.append({title, 10});
-        hudMechBody_ = hudLabel(QStringLiteral("当前无激活特殊机制"), 11, primary, hudMechPanel_);
+        hudMechBody_ = hudLabel(QString(), 12, primary, hudMechPanel_);
         hudMechBody_->setTextFormat(Qt::RichText);
         hudMechBody_->setWordWrap(true);
-        hudFonts_.append({hudMechBody_, 11});
+        hudMechBody_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        hudFonts_.append({hudMechBody_, 12});
         ml->addWidget(title);
         ml->addWidget(hudMechBody_, 1);
     }
@@ -430,6 +437,7 @@ void Window::syncOverlayVisibility() {
 
 void Window::layoutCombatHud(const QRectF &content) {
     if (!combat_ || content.width() <= 0 || content.height() <= 0) return;
+    lastHudContent_ = content;
     const int W = qRound(content.width());
     const int H = qRound(content.height());
     hudScale_ = qBound(0.65, qMin(W / 1920.0, H / 1080.0), 1.30);
@@ -462,8 +470,8 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
 
     // 顶部中央下方：战局经济 / 科技 / 加密 / 买活 液态玻璃微条
-    const int stripW = qMin(W - 580, qMax(460, sc(560)));
-    const int stripH = qMax(30, sc(36));
+    const int stripW = qMin(W - 540, qMax(500, sc(620)));
+    const int stripH = qMax(34, sc(40));
     const bool stripShown = !focusMode_ && stripW >= 420;
     if (hudTacticalStripCard_) {
         hudTacticalStripCard_->setVisible(stripShown);
@@ -471,9 +479,9 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
 
     // 两侧独立前哨站卡 + 4机编队条
-    const int squadW = qMax(248, sc(330));
+    const int squadW = qMax(264, sc(340));
     const int outpostH = qMax(52, sc(60));
-    const int squadH = qMax(110, sc(132));
+    const int squadH = qMax(118, sc(138));
     const int outpostY = margin + topH + gap;
     const int squadY = outpostY + outpostH + gap;
     if (hudOutpostAllyCard_) {
@@ -493,32 +501,34 @@ void Window::layoutCombatHud(const QRectF &content) {
         hudEnemySquad_->setGeometry(W - margin - squadW, squadY, squadW, squadH);
     }
 
-    // 左右侧栏延伸模块（仅当高度充裕且非专注模式时显示，绝不侵占中心瞄准区）
-    const int sideTopY = squadY + squadH + gap;
-    const bool showLeftExtra = !focusMode_ && H >= 700 && W >= 1100;
-    const int econH = qMax(146, sc(176));
-    const int teleH = qMax(134, sc(156));
-    if (hudEconPanel_) {
-        hudEconPanel_->setVisible(showLeftExtra);
-        hudEconPanel_->setGeometry(margin, sideTopY, squadW, econH);
-    }
-    if (hudTelemetryPanel_) {
-        hudTelemetryPanel_->setVisible(showLeftExtra && H >= 900);
-        hudTelemetryPanel_->setGeometry(margin, sideTopY + econH + gap, squadW, teleH);
-    }
-    const int mechH = qMax(146, sc(176));
-    hudMechPanel_->setGeometry(W - margin - squadW, sideTopY, squadW, mechH);
-    const int helpW = qMax(336, sc(410));
-    hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
-
     // 左下角：本机战备微仪表盘
-    const int selfW = qMax(316, sc(385));
-    const int selfH = qMax(130, sc(154));
+    const int selfW = qMax(326, sc(395));
+    const int selfH = qMax(136, sc(160));
     if (hudSelfCard_) hudSelfCard_->setGeometry(margin, H - margin - selfH, selfW, selfH);
     if (hudModuleStrip_) {
         hudModuleStrip_->setFixedHeight(qMax(36, sc(42)));
         hudModuleStrip_->setScale(hudScale_);
     }
+
+    // 左右侧栏延伸模块（紧凑贴合内容高度；无激活 Buff 时隐藏左侧增益卡，释放视野）
+    const int sideTopY = squadY + squadH + gap;
+    const bool showLeftExtra = !focusMode_ && H >= 700 && W >= 1100;
+    const int econH = qMax(124, sc(146));
+    const int teleY = sideTopY + econH + gap;
+    const int teleH = qMax(58, sc(34 + qMax(1, hudBuffRows_) * 24));
+    if (hudEconPanel_) {
+        hudEconPanel_->setVisible(showLeftExtra);
+        hudEconPanel_->setGeometry(margin, sideTopY, squadW, econH);
+    }
+    if (hudTelemetryPanel_) {
+        const bool showBuff = showLeftExtra && hudBuffRows_ > 0 && teleY + teleH + gap <= H - margin - selfH;
+        hudTelemetryPanel_->setVisible(showBuff);
+        hudTelemetryPanel_->setGeometry(margin, teleY, squadW, teleH);
+    }
+    const int mechH = qMax(74, sc(36 + qMax(2, hudMechRows_) * 24));
+    hudMechPanel_->setGeometry(W - margin - squadW, sideTopY, squadW, mechH);
+    const int helpW = qMax(336, sc(410));
+    hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
 
     // 右下角：增大尺寸的液态玻璃战术小地图（M 键缩放）
     int mapW = 0;
@@ -543,7 +553,7 @@ void Window::layoutCombatHud(const QRectF &content) {
     const int centerLeft = focusMode_ ? margin : margin + selfW + sc(10);
     const int centerRight = W - margin - (mapW > 0 ? mapW + sc(10) : 0);
     const int centerAvail = qMax(320, centerRight - centerLeft);
-    const int selfHpH = qMax(38, sc(44));
+    const int selfHpH = qMax(40, sc(46));
     const int selfHpW = qMin(centerAvail, qMax(480, sc(920)));
     const int selfHpX = centerLeft + (centerAvail - selfHpW) / 2;
     const int selfHpY = H - bottomEdgePad - selfHpH;
@@ -583,8 +593,14 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
 
     for (const auto &entry : hudFonts_) {
-        const int px = entry.second >= 24 ? qRound(entry.second * qMax(0.78, hudScale_))
-                                          : qBound(13, sc(entry.second + 4), 16);
+        int px = 13;
+        if (entry.second >= 24) {
+            px = qRound(entry.second * qMax(0.78, hudScale_));
+        } else if (entry.second >= 16) {
+            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), 22);
+        } else {
+            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), 15);
+        }
         QFont font = entry.first->font();
         font.setPixelSize(px);
         entry.first->setFont(font);
