@@ -1,6 +1,7 @@
 #pragma once
 #include <QMainWindow>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QJsonObject>
 #include <QRect>
 #include <QVector>
@@ -165,6 +166,8 @@ private:
     QString mechanismBanner_;
     uint64_t videoSequence_ = 0;
     std::vector<uint8_t> frame_;
+    QImage latestVideoFrame_;
+    std::atomic<bool> videoPending_{false};
 
     // ---- 作战视图 v4（全屏图传 + 悍匠左上角徽标 + 半透明悬浮消息流 + 右下角小地图）----
     CombatView *combat_ = nullptr;

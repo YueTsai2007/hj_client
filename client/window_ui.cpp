@@ -234,6 +234,13 @@ void Window::setupUi() {
     connect(dataViewAction, &QAction::triggered, this, [this] {
         if (!mainStack_ || !combat_) return;
         mainStack_->setCurrentIndex(mainStack_->currentWidget() == combat_ ? 1 : 0);
+        if (frameAge_.isValid() && !latestVideoFrame_.isNull()) {
+            if (mainStack_->currentWidget() == combat_) {
+                if (combatVideo_) combatVideo_->setFrame(latestVideoFrame_);
+            } else if (videoView_) {
+                videoView_->setFrame(latestVideoFrame_);
+            }
+        }
         syncCombatChrome();
         updateCombatHud();
     });
@@ -242,12 +249,13 @@ void Window::setupUi() {
     fillModeAction->setAutoRepeat(false);
     addAction(fillModeAction);
     connect(fillModeAction, &QAction::triggered, this, [this] {
-        if (!combatVideo_) return;
-        combatVideo_->setFillMode(!combatVideo_->fillMode());
+        const bool next = combatVideo_ ? !combatVideo_->fillMode() : (videoView_ ? !videoView_->fillMode() : true);
+        if (combatVideo_) combatVideo_->setFillMode(next);
+        if (videoView_) videoView_->setFillMode(next);
         if (hudFeed_) {
             hudFeed_->pushMessage(
                 QStringLiteral("画面"),
-                combatVideo_->fillMode() ? QStringLiteral("图传切换为全屏铺满模式") : QStringLiteral("图传切换为等比完整模式"),
+                next ? QStringLiteral("图传切换为全屏铺满模式") : QStringLiteral("图传切换为等比完整模式"),
                 ui_theme::kGoldLight, false);
         }
     });

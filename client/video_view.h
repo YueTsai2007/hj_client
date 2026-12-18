@@ -33,6 +33,7 @@ private:
     qreal pulsePhase_ = 0.0;
     QTimer *standbyTimer_ = nullptr;
     QElapsedTimer fpsClock_;
+    QElapsedTimer backdropClock_;
     int fpsFrames_ = 0;
     double fps_ = 0.0;
     std::function<void()> onBackdropUpdated_;

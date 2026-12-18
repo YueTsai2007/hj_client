@@ -66,6 +66,7 @@ void VideoView::setFrame(QImage frame) {
         setPlaceholder(QStringLiteral("等待有效图传画面"));
         return;
     }
+    if (standbyTimer_ && standbyTimer_->isActive()) standbyTimer_->stop();
     frame_ = std::move(frame);
     if (!fpsClock_.isValid()) {
         // 首帧作为统计起点，等待足够的后续帧再计算 FPS。
@@ -81,35 +82,47 @@ void VideoView::setFrame(QImage frame) {
         }
     }
     placeholder_.clear();
-    rebuildBlurredBackdrop();
+    if (onBackdropUpdated_ && (blurredBackdrop_.isNull() || !backdropClock_.isValid() || backdropClock_.elapsed() >= 90)) {
+        backdropClock_.restart();
+        rebuildBlurredBackdrop();
+    }
     update();
 }
 
 void VideoView::setPlaceholder(const QString &text) {
     fpsClock_.invalidate();
+    backdropClock_.invalidate();
     fpsFrames_ = 0;
     fps_ = 0.0;
+    if (standbyTimer_ && !standbyTimer_->isActive()) standbyTimer_->start();
     if (frame_.isNull() && placeholder_ == text) return;
     frame_ = {};
     placeholder_ = text;
     setAccessibleName(text);
-    rebuildBlurredBackdrop();
+    if (onBackdropUpdated_) rebuildBlurredBackdrop();
     update();
 }
 
 void VideoView::setFillMode(bool expandToFill) {
     if (fillMode_ == expandToFill) return;
     fillMode_ = expandToFill;
-    rebuildBlurredBackdrop();
+    if (onBackdropUpdated_) {
+        backdropClock_.restart();
+        rebuildBlurredBackdrop();
+    }
     update();
 }
 
 void VideoView::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
-    rebuildBlurredBackdrop();
+    if (onBackdropUpdated_) {
+        backdropClock_.restart();
+        rebuildBlurredBackdrop();
+    }
 }
 
 void VideoView::rebuildBlurredBackdrop() {
+    if (!onBackdropUpdated_) return;
     const int bw = qBound(160, width() / 6, 320);
     const int bh = qBound(90, height() / 6, 180);
     QImage sample(bw, bh, QImage::Format_ARGB32);
@@ -164,7 +177,7 @@ void VideoView::paintEvent(QPaintEvent *) {
         const Qt::AspectRatioMode mode = fillMode_ ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio;
         const QSize size = frame_.size().scaled(this->size(), mode);
         const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2), size);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, target.size() != frame_.size());
         painter.drawImage(target, frame_);
         return;
     }

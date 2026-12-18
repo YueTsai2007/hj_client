@@ -29,11 +29,23 @@ void Window::updateCombatHud() {
     const QString allyBaseLabel = unknownSide ? QStringLiteral("己方基地") : (blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地"));
     const QString enemyBaseLabel = unknownSide ? QStringLiteral("敌方基地") : (blue ? QStringLiteral("红方基地") : QStringLiteral("蓝方基地"));
     if (hudEnemyBigBar_) {
-        const double fps = combatVideo_ ? combatVideo_->videoFps() : 0.0;
+        const auto vs = video_ ? video_->stats() : rm2027::VideoStats{};
+        const double fps = (combatVideo_ && combatVideo_->videoFps() > 0.5) ? combatVideo_->videoFps() : vs.decodeFps;
         const QString sig = connected_ ? QStringLiteral("● 裁判在线") : QStringLiteral("● 裁判离线");
-        const QString vid = frameAge_.isValid() && fps > 0.5
-            ? QStringLiteral("图传 %1 FPS").arg(qRound(fps))
-            : (videoLink_ ? videoLink_->text() : QStringLiteral("图传待机"));
+        QString vid;
+        if (frameAge_.isValid() && vs.waitingKeyframe) {
+            vid = QStringLiteral("图传 重同步中");
+        } else if (frameAge_.isValid() && fps > 0.5) {
+            vid = vs.rxMbps >= 0.05
+                ? QStringLiteral("图传 %1 FPS · %2M").arg(qRound(fps)).arg(vs.rxMbps, 0, 'f', 1)
+                : QStringLiteral("图传 %1 FPS").arg(qRound(fps));
+        } else if (frameAge_.isValid()) {
+            vid = QStringLiteral("图传 接收中");
+        } else if (video_ && video_->running() && vs.decodeErrors > 0) {
+            vid = QStringLiteral("图传 解码异常");
+        } else {
+            vid = videoLink_ ? videoLink_->text() : QStringLiteral("图传待机");
+        }
         hudEnemyBigBar_->setStatusBadge(sig, vid);
     }
     if (hudSelfBar_) hudSelfBar_->setAccent(allyColor);
