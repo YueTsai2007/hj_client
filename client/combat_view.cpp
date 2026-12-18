@@ -636,7 +636,7 @@ void FloatingMessageFeed::pushMessage(const QString &timeStr, const QString &tex
     t.sticky = sticky;
     t.age.start();
     toasts_.prepend(t);
-    while (toasts_.size() > 2) toasts_.removeLast();
+    while (toasts_.size() > 3) toasts_.removeLast();
     update();
 }
 
@@ -661,8 +661,8 @@ void FloatingMessageFeed::paintEvent(QPaintEvent *) {
         nullptr,
         QImage(),
         backdrop, vpSize, posInVp);
-    const qreal rowH = qMax(27.0, 31.0 * scale_);
-    const qreal gap = qMax(4.0, 6.0 * scale_);
+    const qreal rowH = qMax(24.0, 27.0 * scale_);
+    const qreal gap = qMax(3.5, 4.5 * scale_);
     qreal y = height();
 
     auto drawPill = [&](const QString &prefix, const QString &body, const QColor &accent, qreal opacity) {
@@ -785,7 +785,7 @@ void VignetteOverlay::paintEvent(QPaintEvent *) {
     p.drawRect(QRectF(rect()).adjusted(1.25, 1.25, -1.25, -1.25));
 }
 
-// ---------------- ModuleStrip (Embedded 8 Micro-Capsules) ----------------
+// ---------------- ModuleStrip (Embedded 11 Micro-Capsules, 2 Rows) ----------------
 
 ModuleStrip::ModuleStrip(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -802,47 +802,54 @@ ModuleStrip::ModuleStrip(QWidget *parent) : QWidget(parent) {
     blinkTimer_->start();
 }
 
-void ModuleStrip::setStates(const std::array<int, 8> &states) {
+void ModuleStrip::setStates(const std::array<int, 11> &states) {
     if (states_ == states) return;
     states_ = states;
     update();
 }
 
 void ModuleStrip::paintEvent(QPaintEvent *) {
-    static const char *labels[8] = {"电源", "RFID", "灯带", "小发", "大发", "UWB", "装甲", "图传"};
+    static const char *labels[11] = {"电源", "主控", "电容", "图传", "装甲", "RFID",
+                                     "灯带", "小发", "大发", "UWB", "42mm"};
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    const qreal gap = qMax(3.0, 4.0 * scale_);
-    const qreal cellW = (width() - gap * 7.0) / 8.0;
-    const qreal h = height();
+    const qreal colGap = qMax(3.0, 4.0 * scale_);
+    const qreal rowGap = qMax(3.0, 4.0 * scale_);
+    const qreal rowH = (height() - rowGap - 1.0) * 0.5;
 
     QFont f = p.font();
-    f.setPixelSize(qMax(11, qRound(13.0 * scale_)));
+    f.setPixelSize(qMax(10, qRound(12.0 * scale_)));
     f.setBold(true);
     p.setFont(f);
 
-    for (int i = 0; i < 8; ++i) {
-        const QRectF cell(i * (cellW + gap), 0.5, cellW, h - 1.0);
-        const int st = states_[static_cast<size_t>(i)];
-        QColor bg, border, txt;
-        if (st == 1) {
-            bg = QColor(92, 230, 160, 44);
-            border = QColor(92, 230, 160, 138);
-            txt = QColor(168, 248, 206, 230);
-        } else if (st == 0) {
-            bg = QColor(255, 70, 85, blinkOn_ ? 160 : 75);
-            border = QColor(255, 95, 110, 240);
-            txt = QColor(255, 242, 244, 255);
-        } else {
-            bg = QColor(255, 255, 255, 22);
-            border = QColor(185, 214, 242, 68);
-            txt = QColor(148, 168, 188, 195);
+    auto drawRow = [&](int start, int count, qreal y) {
+        const qreal cellW = (width() - colGap * (count - 1)) / count;
+        for (int j = 0; j < count; ++j) {
+            const int idx = start + j;
+            const QRectF cell(j * (cellW + colGap), y, cellW, rowH);
+            const int st = states_[static_cast<size_t>(idx)];
+            QColor bg, border, txt;
+            if (st == 1) {
+                bg = QColor(92, 230, 160, 44);
+                border = QColor(92, 230, 160, 138);
+                txt = QColor(168, 248, 206, 230);
+            } else if (st == 0) {
+                bg = QColor(255, 70, 85, blinkOn_ ? 160 : 75);
+                border = QColor(255, 95, 110, 240);
+                txt = QColor(255, 242, 244, 255);
+            } else {
+                bg = QColor(255, 255, 255, 22);
+                border = QColor(185, 214, 242, 68);
+                txt = QColor(148, 168, 188, 195);
+            }
+            ui_theme::drawGlassPill(p, cell, 4.5, bg, border, true);
+            p.setPen(txt);
+            p.drawText(cell, Qt::AlignCenter, QString::fromUtf8(labels[idx]));
         }
-        ui_theme::drawGlassPill(p, cell, 5.0, bg, border, true);
-        p.setPen(txt);
-        p.drawText(cell, Qt::AlignCenter, QString::fromUtf8(labels[i]));
-    }
+    };
+    drawRow(0, 6, 0.5);
+    drawRow(6, 5, 0.5 + rowH + rowGap);
 }
 
 // ---------------- DeathOverlay (Translucent Liquid Glass Card) ----------------

@@ -178,19 +178,19 @@ private:
     QTimer *animTimer_ = nullptr;
 };
 
-// 本机卡内嵌 8 模块微胶囊自检条（电源/RFID/灯带/小发射/大发射/UWB/装甲/图传）。
+// 本机卡内嵌 11 模块微胶囊自检条（2 行排布：电源/主控/电容/图传/装甲/RFID + 灯带/小发/大发/UWB/42mm）。
 class ModuleStrip : public QWidget {
 public:
     explicit ModuleStrip(QWidget *parent = nullptr);
     // status: -1=无数据, 0=异常(红闪), 1=正常(绿)
-    void setStates(const std::array<int, 8> &states);
+    void setStates(const std::array<int, 11> &states);
     void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    std::array<int, 8> states_{{-1, -1, -1, -1, -1, -1, -1, -1}};
+    std::array<int, 11> states_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
     qreal scale_ = 1.0;
     bool blinkOn_ = true;
     QTimer *blinkTimer_ = nullptr;

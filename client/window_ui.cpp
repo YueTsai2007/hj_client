@@ -352,15 +352,16 @@ void Window::setupUi() {
     analysisScroll->setWidget(analysis_);
     analysisLayout->addWidget(analysisScroll, 1);
 
-    // 模块自检：8 个圆点，红=异常 / 绿=正常 / 灰=无数据
+    // 模块自检：11 个圆点，红=异常 / 绿=正常 / 灰=无数据
     modulePanel_ = new QWidget;
     auto *moduleGrid = new QGridLayout(modulePanel_);
     moduleGrid->setContentsMargins(0, 6, 0, 0);
     moduleGrid->setHorizontalSpacing(10);
     moduleGrid->setVerticalSpacing(4);
-    const QStringList moduleNames{QStringLiteral("电源"), QStringLiteral("RFID"), QStringLiteral("灯带"),
-                                  QStringLiteral("小发射"), QStringLiteral("大发射"), QStringLiteral("UWB"),
-                                  QStringLiteral("装甲"), QStringLiteral("图传")};
+    const QStringList moduleNames{QStringLiteral("电源"), QStringLiteral("主控"), QStringLiteral("电容"),
+                                  QStringLiteral("图传"), QStringLiteral("装甲"), QStringLiteral("RFID"),
+                                  QStringLiteral("灯带"), QStringLiteral("小发射"), QStringLiteral("大发射"),
+                                  QStringLiteral("UWB"), QStringLiteral("42mm")};
     for (int i = 0; i < moduleNames.size(); ++i) {
         auto *dot = new QLabel(QStringLiteral("● %1").arg(moduleNames.at(i)));
         dot->setStyleSheet(QStringLiteral("color:#6d7885;font-size:12px;"));

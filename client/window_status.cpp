@@ -250,8 +250,13 @@ void Window::updateAlert() {
     const int availableWidth = qMax(100, alert_->width() - 24);
     alert_->setText(alert_->fontMetrics().elidedText(visibleText, Qt::ElideRight, availableWidth));
     alert_->setVisible(!text.isEmpty());
+    QStringList hudLines;
+    if (!connected_) hudLines << QStringLiteral("通信未连接");
+    if (!health_.empty() && health_.size() != 8) hudLines << QStringLiteral("机器人血量数据长度异常");
+    if (!mechanismBanner_.isEmpty()) hudLines << mechanismBanner_;
     if (hudFeed_)
-        hudFeed_->setMechanismBanner(text, issues.isEmpty() ? QColor("#e8a33d") : QColor("#ffba70"));
+        hudFeed_->setMechanismBanner(hudLines.join(QStringLiteral("  ·  ")),
+                                     connected_ ? QColor("#e8a33d") : QColor("#ff5a67"));
 }
 
 void Window::refreshSummary() {
@@ -328,15 +333,22 @@ void Window::refreshSummary() {
         analysis_->setText(html);
     }
     if (modulePanel_ || hudModuleStrip_) {
-        static const char *keys[8] = {"powerManager", "rfid", "lightStrip", "smallShooter",
-                                      "bigShooter", "uwb", "armor", "videoTransmission"};
-        static const char *labels[8] = {"电源管理", "RFID", "灯带", "小发射", "大发射", "UWB", "装甲", "图传"};
-        const auto modules = messageFields("RobotModuleStatus");
-        std::array<int, 8> states{{-1, -1, -1, -1, -1, -1, -1, -1}};
+        static const char *keys[11] = {
+            "powerManager", "mainController", "capacitor", "videoTransmission", "armor", "rfid",
+            "lightStrip", "smallShooter", "bigShooter", "uwb", "modular42mm"
+        };
+        static const char *labels[11] = {
+            "电源管理", "主控", "超级电容", "图传", "装甲", "RFID",
+            "灯带", "小测速", "大测速", "UWB", "42mm模块"
+        };
+        const qint64 modAge = dataAgeMs("RobotModuleStatus");
+        const bool modValid = modAge >= 0 && modAge <= dataTimeoutMs("RobotModuleStatus");
+        const auto modules = modValid ? messageFields("RobotModuleStatus") : QJsonObject{};
+        std::array<int, 11> states{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
         for (size_t i = 0; i < moduleDots_.size(); ++i) {
             const auto value = modules.value(QLatin1String(keys[i]));
             QString color = QStringLiteral("#6d7885");
-            if (value.isDouble()) {
+            if (modValid && value.isDouble()) {
                 const int st = value.toInt() == 1 ? 1 : 0;
                 states[i] = st;
                 color = st == 1 ? QStringLiteral("#5ce6a0") : QStringLiteral("#ff4655");
@@ -345,13 +357,17 @@ void Window::refreshSummary() {
         }
         if (hudModuleStrip_) hudModuleStrip_->setStates(states);
         // 模块离线/恢复仅记录在底部消息流与事件日志，不弹出顶部关键事件横幅
-        for (size_t i = 0; i < states.size(); ++i) {
-            if (lastModuleStates_[i] == 1 && states[i] == 0)
-                addEvent(QStringLiteral("模块离线：%1").arg(QString::fromUtf8(labels[i])));
-            else if (lastModuleStates_[i] == 0 && states[i] == 1)
-                addEvent(QStringLiteral("模块恢复：%1").arg(QString::fromUtf8(labels[i])));
+        if (modValid) {
+            for (size_t i = 0; i < states.size(); ++i) {
+                if (lastModuleStates_[i] == 1 && states[i] == 0)
+                    addEvent(QStringLiteral("模块离线：%1").arg(QString::fromUtf8(labels[i])));
+                else if (lastModuleStates_[i] == 0 && states[i] == 1)
+                    addEvent(QStringLiteral("模块恢复：%1").arg(QString::fromUtf8(labels[i])));
+            }
+            lastModuleStates_ = states;
+        } else {
+            lastModuleStates_.fill(-1);
         }
-        lastModuleStates_ = states;
     }
     // 顶部提示条：机制倒计时（GlobalSpecialMechanism，数组形式）
     if (alert_) {
@@ -403,7 +419,7 @@ void Window::refreshSummary() {
         QString text;
         switch (role_) {
         case Role::Hero:
-            text = QStringLiteral("科技核心状态：%1\n阵地计时：%2 秒\n装配难度 1~4 级，按比赛时间解锁")
+            text = QStringLiteral("重装科技核心：%1\n阵地计时：%2 秒\n装配难度 1~4 级，按比赛时间解锁")
                 .arg(numberText(valueOf("TechCoreMotionStateSync", "basicState")),
                      numberText(valueOf("GlobalSpecialMechanism", "mechanismTimeSec")));
             break;
@@ -416,10 +432,7 @@ void Window::refreshSummary() {
             text = QStringLiteral("飞镖：目标选择 / 开闸 / 发射的上行尚未接入");
             break;
         case Role::Aerial:
-            text = QStringLiteral("空中：飞行状态显示待接入");
-            break;
-        case Role::Engineer:
-            text = QStringLiteral("工程：取矿 / 装配提示待接入");
+            text = QStringLiteral("空中系统：状态显示待接入");
             break;
         default:
             break;

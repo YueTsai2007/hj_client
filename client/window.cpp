@@ -46,7 +46,7 @@ void Window::keyPressEvent(QKeyEvent *event) {
 Window::Role Window::roleOfId(uint number) {
     switch (number) {
     case 1: return Role::Hero;
-    case 3: case 4: return Role::Infantry;
+    case 3: case 4: case 5: return Role::Infantry;
     case 6: return Role::Aerial;
     case 7: return Role::Sentry;
     case 8: return Role::Dart;
@@ -57,9 +57,9 @@ Window::Role Window::roleOfId(uint number) {
 QString Window::roleLabel() const {
     QString name;
     switch (role_) {
-    case Role::Hero: name = QStringLiteral("英雄"); break;
+    case Role::Hero: name = QStringLiteral("重装"); break;
     case Role::Infantry: name = QStringLiteral("步兵"); break;
-    case Role::Aerial: name = QStringLiteral("空中"); break;
+    case Role::Aerial: name = QStringLiteral("空中系统"); break;
     case Role::Sentry: name = QStringLiteral("哨兵"); break;
     case Role::Dart: name = QStringLiteral("飞镖"); break;
     default: name = QStringLiteral("未识别兵种"); break;

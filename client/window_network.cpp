@@ -129,6 +129,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->lastRuneStatus_ = -1;
             self->lastDartOpen_ = -1;
             self->lastModuleStates_.fill(-1);
+            self->ownBuffs_.clear();
             if (self->deathOverlay_) self->deathOverlay_->setState({});
             if (self->eventAlert_) self->eventAlert_->clear();
             self->syncOverlayVisibility();
@@ -336,6 +337,32 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->radarAge_.restart();
         }, Qt::QueuedConnection);
     });
+    client_->on<rm2027::Buff>([self, takeRecord](std::unique_ptr<rm2027::Buff> msg) {
+        if (!self) return;
+        const auto data = *msg;
+        const auto record = takeRecord("Buff");
+        QMetaObject::invokeMethod(self, [self, data, record] {
+            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("Buff")) return;
+            const uint ownId = self->number_ > 0 && self->ownSide_ >= 0
+                ? self->number_ + static_cast<uint>(self->ownSide_) * 100u
+                : 0u;
+            const bool isOwn = data.robot_id == 0
+                || (ownId > 0 && data.robot_id == ownId)
+                || (self->ownSide_ < 0 && self->number_ > 0 && data.robot_id % 100 == self->number_);
+            if (!isOwn) return;
+            if (data.buff_level == 0 || data.buff_left_time == 0) {
+                self->ownBuffs_.erase(static_cast<int>(data.buff_type));
+            } else {
+                self->ownBuffs_[static_cast<int>(data.buff_type)] = ActiveBuff{
+                    static_cast<int>(data.buff_type),
+                    data.buff_level,
+                    static_cast<int>(data.buff_left_time),
+                    static_cast<int>(data.buff_max_time),
+                    record.receivedTick
+                };
+            }
+        }, Qt::QueuedConnection);
+    });
     client_->on<rm2027::PenaltyInfo>([self, takeRecord](std::unique_ptr<rm2027::PenaltyInfo>) {
         if (!self) return;
         const auto record = takeRecord("PenaltyInfo");
@@ -346,11 +373,12 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             QString typeName;
             switch (typeId) {
             case 1: typeName = QStringLiteral("黄牌警告"); break;
-            case 2: typeName = QStringLiteral("红牌罚下"); break;
-            case 3: typeName = QStringLiteral("超功率判罚"); break;
-            case 4: typeName = QStringLiteral("超热量判罚"); break;
-            case 5: typeName = QStringLiteral("判罚扣血"); break;
-            default: typeName = QStringLiteral("判罚 %1").arg(fieldValue(fields, "penaltyType")); break;
+            case 2: typeName = QStringLiteral("双方黄牌"); break;
+            case 3: typeName = QStringLiteral("红牌罚下"); break;
+            case 4: typeName = QStringLiteral("超功率判罚"); break;
+            case 5: typeName = QStringLiteral("超热量判罚"); break;
+            case 6: typeName = QStringLiteral("超射速判罚"); break;
+            default: typeName = QStringLiteral("判罚类型 %1").arg(fieldValue(fields, "penaltyType")); break;
             }
             const QString msg = QStringLiteral("%1 · 持续 %2 秒 · 累计 %3 次")
                 .arg(typeName, fieldValue(fields, "penaltyEffectSec"), fieldValue(fields, "totalPenaltyNum"));

@@ -110,7 +110,7 @@ void Window::buildCombatView() {
     hudTacticalStripCard_ = makeCard(ui_theme::kGold, false, 104);
     auto *stripLayout = new QHBoxLayout(hudTacticalStripCard_);
     stripLayout->setContentsMargins(14, 0, 14, 0);
-    hudTacticalStrip_ = hudLabel(QStringLiteral("经济 --  ·  科技 --  ·  控制度 -- : --  ·  伤害 -- : --  ·  买活 --"), 11, primary, hudTacticalStripCard_);
+    hudTacticalStrip_ = hudLabel(QStringLiteral("经济 --  ·  科技 --  ·  加密 --  ·  买活 --"), 11, primary, hudTacticalStripCard_);
     hudTacticalStrip_->setAlignment(Qt::AlignCenter);
     hudTacticalStrip_->setTextFormat(Qt::RichText);
     hudFonts_.append({hudTacticalStrip_, 11});
@@ -159,11 +159,13 @@ void Window::buildCombatView() {
 
         if (ally) {
             hudOutpostAllyCard_ = card;
+            hudOutpostAllyTitle_ = title;
             hudOutpostAlly_ = value;
             hudOutpostAllyPct_ = pct;
             hudOutpostAllyBar_ = bar;
         } else {
             hudOutpostEnemyCard_ = card;
+            hudOutpostEnemyTitle_ = title;
             hudOutpostEnemy_ = value;
             hudOutpostEnemyPct_ = pct;
             hudOutpostEnemyBar_ = bar;
@@ -198,16 +200,20 @@ void Window::buildCombatView() {
             values[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--"), 10, primary, strip, true);
             values[static_cast<size_t>(i)]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             values[static_cast<size_t>(i)]->setFixedWidth(42);
-            ammos[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--发"), 9, ui_theme::kGoldLight, strip);
-            ammos[static_cast<size_t>(i)]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            ammos[static_cast<size_t>(i)]->setFixedWidth(48);
-            hudFonts_.append({values[static_cast<size_t>(i)], 10});
-            hudFonts_.append({ammos[static_cast<size_t>(i)], 9});
             bars[static_cast<size_t>(i)] = bar;
             row->addWidget(name);
             row->addWidget(bar, 1);
             row->addWidget(values[static_cast<size_t>(i)]);
-            row->addWidget(ammos[static_cast<size_t>(i)]);
+            if (ally) {
+                ammos[static_cast<size_t>(i)] = hudLabel(QStringLiteral("--发"), 9, ui_theme::kGoldLight, strip);
+                ammos[static_cast<size_t>(i)]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                ammos[static_cast<size_t>(i)]->setFixedWidth(48);
+                hudFonts_.append({ammos[static_cast<size_t>(i)], 9});
+                row->addWidget(ammos[static_cast<size_t>(i)]);
+            } else {
+                ammos[static_cast<size_t>(i)] = nullptr;
+            }
+            hudFonts_.append({values[static_cast<size_t>(i)], 10});
             column->addLayout(row);
         }
         if (ally) hudAllySquad_ = strip;
@@ -216,23 +222,23 @@ void Window::buildCombatView() {
     buildSquad(true, hudAllyName_, hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_);
     buildSquad(false, hudEnemyName_, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_);
 
-    // 5. 左下角：本机战备微仪表盘（车号 / 弹量 / 热量条 / 增益 / 8 模块自检）
+    // 5. 左下角：本机战备微仪表盘（等级 / 远程补给 / 脱战倒计时 / 弹量 / 热量 / 缓冲能量 / 11 模块自检）
     hudSelfCard_ = makeCard(ui_theme::kGold, true, 120);
     auto *selfOuter = new QVBoxLayout(hudSelfCard_);
     selfOuter->setContentsMargins(13, 8, 13, 8);
-    selfOuter->setSpacing(6);
+    selfOuter->setSpacing(5);
 
     auto *selfHeader = new QHBoxLayout;
     selfHeader->setSpacing(8);
-    hudSelfId_ = hudLabel(QStringLiteral("--"), 22, ui_theme::kGoldLight, hudSelfCard_, true);
-    auto *selfRole = hudLabel(roleLabel(), 10, muted, hudSelfCard_);
+    hudSelfLevelLbl_ = hudLabel(QStringLiteral("Lv.--"), 12, ui_theme::kGoldLight, hudSelfCard_, true);
+    hudSelfSupplyLbl_ = hudLabel(QStringLiteral("远程 --"), 10, muted, hudSelfCard_, true);
     hudSelfBuffLbl_ = hudLabel(QStringLiteral("待机"), 10, ui_theme::kGreen, hudSelfCard_, true);
     hudSelfBuffLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfId_, 22});
-    hudFonts_.append({selfRole, 10});
+    hudFonts_.append({hudSelfLevelLbl_, 12});
+    hudFonts_.append({hudSelfSupplyLbl_, 10});
     hudFonts_.append({hudSelfBuffLbl_, 10});
-    selfHeader->addWidget(hudSelfId_);
-    selfHeader->addWidget(selfRole);
+    selfHeader->addWidget(hudSelfLevelLbl_);
+    selfHeader->addWidget(hudSelfSupplyLbl_);
     selfHeader->addStretch();
     selfHeader->addWidget(hudSelfBuffLbl_);
 
@@ -251,12 +257,20 @@ void Window::buildCombatView() {
     hudSelfHeatBar_->setAccent(ui_theme::kCyan);
     hudSelfHeatBar_->setFixedHeight(6);
 
+    hudSelfBufferLbl_ = hudLabel(QStringLiteral("底盘缓冲 -- / -- J"), 10, muted, hudSelfCard_);
+    hudFonts_.append({hudSelfBufferLbl_, 10});
+    hudSelfBufferBar_ = new TacticalBar(hudSelfCard_);
+    hudSelfBufferBar_->setAccent(ui_theme::kGreen);
+    hudSelfBufferBar_->setFixedHeight(5);
+
     selfOuter->addLayout(selfHeader);
     selfOuter->addLayout(ammoHeatHead);
     selfOuter->addWidget(hudSelfHeatBar_);
+    selfOuter->addWidget(hudSelfBufferLbl_);
+    selfOuter->addWidget(hudSelfBufferBar_);
 
     hudModuleStrip_ = new ModuleStrip(hudSelfCard_);
-    hudModuleStrip_->setFixedHeight(20);
+    hudModuleStrip_->setFixedHeight(36);
     selfOuter->addWidget(hudModuleStrip_);
 
     // 5.5 中下方贴底边：独立本机显眼血量横条
@@ -336,9 +350,9 @@ void Window::buildCombatView() {
         auto *tl = new QVBoxLayout(hudTelemetryPanel_);
         tl->setContentsMargins(12, 8, 12, 8);
         tl->setSpacing(5);
-        auto *title = hudLabel(QStringLiteral("本机定位与后勤"), 10, ui_theme::kCyan, hudTelemetryPanel_, true);
+        auto *title = hudLabel(QStringLiteral("本机增益与补给"), 10, ui_theme::kCyan, hudTelemetryPanel_, true);
         hudFonts_.append({title, 10});
-        hudTelemetryBody_ = hudLabel(QStringLiteral("等待定位与后勤数据..."), 11, primary, hudTelemetryPanel_);
+        hudTelemetryBody_ = hudLabel(QStringLiteral("等待增益与补给数据..."), 11, primary, hudTelemetryPanel_);
         hudTelemetryBody_->setTextFormat(Qt::RichText);
         hudTelemetryBody_->setWordWrap(true);
         hudFonts_.append({hudTelemetryBody_, 11});
@@ -447,10 +461,10 @@ void Window::layoutCombatHud(const QRectF &content) {
         hudEnemyBigBar_->setScale(hudScale_);
     }
 
-    // 顶部中央下方：战局经济 / 控制度 / 伤害 / 买活 液态玻璃微条
-    const int stripW = qMin(W - 540, qMax(580, sc(760)));
+    // 顶部中央下方：战局经济 / 科技 / 加密 / 买活 液态玻璃微条
+    const int stripW = qMin(W - 580, qMax(460, sc(560)));
     const int stripH = qMax(30, sc(36));
-    const bool stripShown = !focusMode_ && stripW >= 520;
+    const bool stripShown = !focusMode_ && stripW >= 420;
     if (hudTacticalStripCard_) {
         hudTacticalStripCard_->setVisible(stripShown);
         hudTacticalStripCard_->setGeometry((W - stripW) / 2, margin + clockH + sc(6), stripW, stripH);
@@ -498,11 +512,11 @@ void Window::layoutCombatHud(const QRectF &content) {
     hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
 
     // 左下角：本机战备微仪表盘
-    const int selfW = qMax(310, sc(385));
-    const int selfH = qMax(104, sc(126));
+    const int selfW = qMax(316, sc(385));
+    const int selfH = qMax(130, sc(154));
     if (hudSelfCard_) hudSelfCard_->setGeometry(margin, H - margin - selfH, selfW, selfH);
     if (hudModuleStrip_) {
-        hudModuleStrip_->setFixedHeight(qMax(20, sc(24)));
+        hudModuleStrip_->setFixedHeight(qMax(36, sc(42)));
         hudModuleStrip_->setScale(hudScale_);
     }
 
@@ -538,7 +552,7 @@ void Window::layoutCombatHud(const QRectF &content) {
     if (hudFeed_) {
         hudFeed_->setVisible(!focusMode_);
         const int feedGap = qMax(4, sc(5));
-        const int feedH = qMax(76, sc(96));
+        const int feedH = qMax(90, sc(112));
         const int feedW = qMin(centerAvail, qMax(selfHpW, sc(560)));
         const int feedX = centerLeft + (centerAvail - feedW) / 2;
         const int feedY = selfHpY - feedGap - feedH;
@@ -584,4 +598,5 @@ void Window::layoutCombatHud(const QRectF &content) {
     if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
     if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(10, sc(12)));
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
+    if (hudSelfBufferBar_) hudSelfBufferBar_->setFixedHeight(qMax(4, sc(6)));
 }
