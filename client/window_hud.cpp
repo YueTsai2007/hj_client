@@ -259,33 +259,28 @@ void Window::buildCombatView() {
     hudModuleStrip_->setFixedHeight(20);
     selfOuter->addWidget(hudModuleStrip_);
 
-    // 5.5 中下方贴底边：独立本机显眼血量卡
+    // 5.5 中下方贴底边：独立本机显眼血量横条
     hudSelfHpCard_ = makeCard(allyAccent, true, 134);
-    auto *hpLayout = new QVBoxLayout(hudSelfHpCard_);
-    hpLayout->setContentsMargins(16, 7, 16, 9);
-    hpLayout->setSpacing(5);
+    auto *hpLayout = new QHBoxLayout(hudSelfHpCard_);
+    hpLayout->setContentsMargins(14, 4, 14, 4);
+    hpLayout->setSpacing(12);
 
-    auto *hpTop = new QHBoxLayout;
-    hpTop->setSpacing(8);
     const QString selfTitle = QStringLiteral("本机 · %1").arg(roleLabel());
     hudSelfHpTag_ = hudLabel(selfTitle, 11, ui_theme::kGoldLight, hudSelfHpCard_, true);
-    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 32, primary, hudSelfHpCard_, true);
-    hudSelfHp_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudSelfHpPct_ = hudLabel(QStringLiteral("--"), 14, ui_theme::kTextSecondary, hudSelfHpCard_, true);
-    hudSelfHpPct_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfHpTag_, 11});
-    hudFonts_.append({hudSelfHp_, 32});
-    hudFonts_.append({hudSelfHpPct_, 14});
-    hpTop->addWidget(hudSelfHpTag_);
-    hpTop->addStretch();
-    hpTop->addWidget(hudSelfHp_);
-    hpTop->addWidget(hudSelfHpPct_);
-
     hudSelfBar_ = new TacticalBar(hudSelfHpCard_);
     hudSelfBar_->setAccent(allyAccent);
-    hudSelfBar_->setFixedHeight(10);
-    hpLayout->addLayout(hpTop);
-    hpLayout->addWidget(hudSelfBar_);
+    hudSelfBar_->setFixedHeight(11);
+    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 24, primary, hudSelfHpCard_, true);
+    hudSelfHp_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hudSelfHpPct_ = hudLabel(QStringLiteral("--"), 13, ui_theme::kTextSecondary, hudSelfHpCard_, true);
+    hudSelfHpPct_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hudFonts_.append({hudSelfHpTag_, 11});
+    hudFonts_.append({hudSelfHp_, 24});
+    hudFonts_.append({hudSelfHpPct_, 13});
+    hpLayout->addWidget(hudSelfHpTag_);
+    hpLayout->addWidget(hudSelfBar_, 1);
+    hpLayout->addWidget(hudSelfHp_);
+    hpLayout->addWidget(hudSelfHpPct_);
 
     // 6. 中下方（紧贴本机血量卡上方）：液态玻璃半透明悬浮消息流
     hudFeed_ = new FloatingMessageFeed(hud);
@@ -529,20 +524,20 @@ void Window::layoutCombatHud(const QRectF &content) {
     const int rightLimit = mapW ? hudMapCard_->y() : H - margin;
     hudMechPanel_->setVisible(!focusMode_ && sideTopY + mechH + gap <= rightLimit);
 
-    // 底部居中贴底边：独立本机血量卡 + 紧贴其上方的半透明消息流
-    const int bottomEdgePad = qMax(5, sc(7));
-    const int centerLeft = focusMode_ ? margin : margin + selfW + sc(14);
-    const int centerRight = W - margin - (mapW > 0 ? mapW + sc(14) : 0);
+    // 底部居中贴底边：加长压低独立本机血量条 + 紧贴其上方的半透明消息流
+    const int bottomEdgePad = 2;
+    const int centerLeft = focusMode_ ? margin : margin + selfW + sc(10);
+    const int centerRight = W - margin - (mapW > 0 ? mapW + sc(10) : 0);
     const int centerAvail = qMax(320, centerRight - centerLeft);
-    const int selfHpH = qMax(66, sc(82));
-    const int selfHpW = qMin(centerAvail, qMax(380, sc(480)));
+    const int selfHpH = qMax(38, sc(44));
+    const int selfHpW = qMin(centerAvail, qMax(480, sc(920)));
     const int selfHpX = centerLeft + (centerAvail - selfHpW) / 2;
     const int selfHpY = H - bottomEdgePad - selfHpH;
     if (hudSelfHpCard_) hudSelfHpCard_->setGeometry(selfHpX, selfHpY, selfHpW, selfHpH);
 
     if (hudFeed_) {
         hudFeed_->setVisible(!focusMode_);
-        const int feedGap = qMax(5, sc(7));
+        const int feedGap = qMax(4, sc(5));
         const int feedH = qMax(76, sc(96));
         const int feedW = qMin(centerAvail, qMax(selfHpW, sc(560)));
         const int feedX = centerLeft + (centerAvail - feedW) / 2;
@@ -587,6 +582,6 @@ void Window::layoutCombatHud(const QRectF &content) {
         card->setRadius(qMax(10.0, 14.0 * hudScale_));
     if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
     if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
-    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(8, sc(11)));
+    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(10, sc(12)));
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
 }
