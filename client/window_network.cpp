@@ -2,6 +2,7 @@
 #include "window_helpers.h"
 #include "field.h"
 #include "combat_view.h"
+#include "ui_theme.h"
 #include "brand.h"
 #include "map.h"
 #include "video_view.h"
@@ -122,6 +123,15 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->observedOutpostMax_ = 0;
             self->currentStage_ = -1;
             self->currentRound_ = -1;
+            self->lastSelfHp_ = -1;
+            self->wasDead_ = false;
+            self->lowHpAlerted_ = false;
+            self->lastRuneStatus_ = -1;
+            self->lastDartOpen_ = -1;
+            self->lastModuleStates_.fill(-1);
+            if (self->deathOverlay_) self->deathOverlay_->setState({});
+            if (self->eventAlert_) self->eventAlert_->clear();
+            self->syncOverlayVisibility();
             self->health_.clear();
             self->scoreRed_->setText("--");
             self->scoreBlue_->setText("--");
@@ -170,7 +180,9 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 const QString stage = self->round_->text();
                 if (stage != self->lastStage_) {
                     self->lastStage_ = stage;
-                    self->addEvent(stage);
+                    const bool stageBanner = (stageVal == 3 || stageVal == 4 || stageVal == 5);
+                    const QColor col = stageVal == 4 ? QColor("#5ce6a0") : stageVal == 5 ? ui_theme::kGoldLight : ui_theme::kCyan;
+                    self->addEvent(stage, stageBanner, QStringLiteral("阶段"), col);
                 }
             }
             self->clock_->setText(fields.contains("stageCountdownSec") ? timeText(data.stage_countdown_sec) : QStringLiteral("--:--")); self->gameAge_.restart(); self->dataStatus_->setText(QStringLiteral("比赛状态已更新"));
@@ -244,7 +256,13 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         QMetaObject::invokeMethod(self, [self, record] {
             if (!self || !self->isCurrent(record) || !record.error.empty()) return;
             const auto &fields = record.fields;
-            self->addEvent(QStringLiteral("事件 %1  %2").arg(fieldValue(fields, "eventId"), fieldValue(fields, "param")));
+            const int eventId = fields.value(QStringLiteral("eventId")).toInt(-1);
+            const QString param = fieldValue(fields, "param");
+            bool showBanner = false;
+            QString tag;
+            QColor accent;
+            const QString text = formatEventText(eventId, param, self->ownSide_, &showBanner, &tag, &accent);
+            self->addEvent(text, showBanner, tag, accent);
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::RobotPosition>([self, takeRecord](std::unique_ptr<rm2027::RobotPosition>) {
@@ -324,9 +342,19 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         QMetaObject::invokeMethod(self, [self, record] {
             if (!self || !self->isCurrent(record) || !record.error.empty()) return;
             const auto &fields = record.fields;
-            self->addEvent(QStringLiteral("判罚 %1 · %2 秒 · 累计 %3 次")
-                .arg(fieldValue(fields, "penaltyType"), fieldValue(fields, "penaltyEffectSec"),
-                     fieldValue(fields, "totalPenaltyNum")));
+            const int typeId = fields.value(QStringLiteral("penaltyType")).toInt(-1);
+            QString typeName;
+            switch (typeId) {
+            case 1: typeName = QStringLiteral("黄牌警告"); break;
+            case 2: typeName = QStringLiteral("红牌罚下"); break;
+            case 3: typeName = QStringLiteral("超功率判罚"); break;
+            case 4: typeName = QStringLiteral("超热量判罚"); break;
+            case 5: typeName = QStringLiteral("判罚扣血"); break;
+            default: typeName = QStringLiteral("判罚 %1").arg(fieldValue(fields, "penaltyType")); break;
+            }
+            const QString msg = QStringLiteral("%1 · 持续 %2 秒 · 累计 %3 次")
+                .arg(typeName, fieldValue(fields, "penaltyEffectSec"), fieldValue(fields, "totalPenaltyNum"));
+            self->addEvent(msg, true, QStringLiteral("判罚"), ui_theme::kRed);
         }, Qt::QueuedConnection);
     });
     std::string error;
@@ -346,24 +374,196 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     connect(summaryTimer, &QTimer::timeout, this, [this] { markStale(); refreshSummary(); updateAlert(); });
     summaryTimer->start(200);
 }
-void Window::addEvent(const QString &text) {
+QString Window::formatRobotId(uint32_t robotId, int ownSide) {
+    if (robotId == 0) return QStringLiteral("未知目标");
+    const int side = robotId >= 100 ? 1 : 0;
+    const uint32_t num = side ? robotId - 100 : robotId;
+    QString kind;
+    switch (num) {
+    case 1: kind = QStringLiteral("重装"); break;
+    case 2: kind = QStringLiteral("工程"); break;
+    case 3: case 4: case 5: kind = QStringLiteral("步兵"); break;
+    case 6: kind = QStringLiteral("空中"); break;
+    case 7: kind = QStringLiteral("哨兵"); break;
+    default: kind = QStringLiteral("单位"); break;
+    }
+    const QString sideTag = ownSide >= 0
+        ? (side == ownSide ? QStringLiteral("己") : QStringLiteral("敌"))
+        : (side == 0 ? QStringLiteral("红") : QStringLiteral("蓝"));
+    return QStringLiteral("%1%2(%3)").arg(sideTag, kind).arg(num);
+}
+
+QString Window::formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent) {
+    bool banner = false;
+    QString bannerTag = QStringLiteral("事件");
+    QColor col = ui_theme::kGoldLight;
+    const QString cleanParam = param.trimmed();
+    QString text;
+
+    auto ctrlLabel = [](const QString &p, bool baseMode) -> QString {
+        const int v = p.toInt();
+        if (!baseMode) {
+            switch (v) {
+            case 1: return QStringLiteral("红方临时控制");
+            case 2: return QStringLiteral("红方完全控制");
+            case 3: return QStringLiteral("蓝方临时控制");
+            case 4: return QStringLiteral("蓝方完全控制");
+            default: break;
+            }
+        } else {
+            if (v == 1) return QStringLiteral("己方完全控制");
+            if (v == 2) return QStringLiteral("敌方临时控制");
+        }
+        return p.isEmpty() ? QStringLiteral("状态变更") : p;
+    };
+
+    switch (eventId) {
+    case 1: {
+        banner = true;
+        bannerTag = QStringLiteral("击杀");
+        const QStringList parts = cleanParam.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            bool okK = false, okV = false;
+            const uint32_t killer = parts.at(0).trimmed().toUInt(&okK);
+            const uint32_t victim = parts.at(1).trimmed().toUInt(&okV);
+            const int victimSide = victim >= 100 ? 1 : 0;
+            col = (okV && ownSide >= 0 && victimSide == ownSide) ? ui_theme::kRed : ui_theme::kGreen;
+            text = QStringLiteral("%1 击毁了 %2")
+                .arg(okK ? formatRobotId(killer, ownSide) : parts.at(0),
+                     okV ? formatRobotId(victim, ownSide) : parts.at(1));
+        } else {
+            bool ok = false;
+            const uint32_t v = cleanParam.toUInt(&ok);
+            text = QStringLiteral("单位被击毁：%1").arg(ok ? formatRobotId(v, ownSide) : cleanParam);
+            col = ui_theme::kGoldLight;
+        }
+        break;
+    }
+    case 2:
+        banner = true;
+        bannerTag = QStringLiteral("前哨");
+        col = ui_theme::kGoldLight;
+        text = cleanParam.isEmpty() ? QStringLiteral("前哨站已被摧毁")
+                                    : QStringLiteral("前哨站已被摧毁（%1）").arg(cleanParam);
+        break;
+    case 3:
+        banner = true;
+        bannerTag = QStringLiteral("机关");
+        col = ui_theme::kCyan;
+        text = QStringLiteral("能量机关灯臂点亮（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        break;
+    case 4:
+        banner = true;
+        bannerTag = QStringLiteral("机关");
+        col = ui_theme::kGreen;
+        text = QStringLiteral("能量机关已激活（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        break;
+    // 阵地控制变更仅保留在底部消息流，不触发顶部横幅
+    case 5:
+        banner = false;
+        text = QStringLiteral("R 前哨阵地控制变更：%1").arg(ctrlLabel(cleanParam, false));
+        break;
+    case 6:
+        banner = false;
+        text = QStringLiteral("B 前哨阵地控制变更：%1").arg(ctrlLabel(cleanParam, false));
+        break;
+    case 7:
+        banner = false;
+        text = QStringLiteral("R 基地阵地控制变更：%1").arg(ctrlLabel(cleanParam, true));
+        break;
+    case 8:
+        banner = false;
+        text = QStringLiteral("B 基地阵地控制变更：%1").arg(ctrlLabel(cleanParam, true));
+        break;
+    case 9:
+        banner = true;
+        bannerTag = QStringLiteral("飞镖");
+        col = ui_theme::kGoldLight;
+        text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        break;
+    case 10:
+        banner = true;
+        bannerTag = QStringLiteral("飞镖");
+        col = ui_theme::kCyan;
+        text = cleanParam == QStringLiteral("1")
+            ? QStringLiteral("飞镖发射井闸门已开启")
+            : QStringLiteral("飞镖闸门状态变化（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        break;
+    case 11:
+        banner = true;
+        bannerTag = QStringLiteral("警报");
+        col = ui_theme::kRed;
+        text = cleanParam.isEmpty() ? QStringLiteral("基地正在遭受攻击")
+                                    : QStringLiteral("基地遭受攻击（%1）").arg(cleanParam);
+        break;
+    case 12:
+        banner = true;
+        bannerTag = QStringLiteral("前哨");
+        col = ui_theme::kGold;
+        text = QStringLiteral("前哨站装甲停止旋转");
+        break;
+    case 13:
+        banner = true;
+        bannerTag = QStringLiteral("基地");
+        col = ui_theme::kRed;
+        text = QStringLiteral("基地护甲已展开");
+        break;
+    case 14:
+        banner = true;
+        bannerTag = QStringLiteral("重装");
+        col = ui_theme::kGoldLight;
+        text = QStringLiteral("重装战亡临时激活（进入强制退出缓冲）");
+        break;
+    case 15:
+        banner = true;
+        bannerTag = QStringLiteral("装配");
+        col = ui_theme::kCyan;
+        text = cleanParam.isEmpty() ? QStringLiteral("战队装配结果已下发")
+                                    : QStringLiteral("战队装配更新（方案 %1）").arg(cleanParam);
+        break;
+    case 16:
+        banner = true;
+        bannerTag = QStringLiteral("重装");
+        col = ui_theme::kGoldLight;
+        text = QStringLiteral("重装已安装 42mm 模块化发射机构");
+        break;
+    default:
+        banner = false;
+        text = QStringLiteral("事件 %1  %2").arg(eventId).arg(cleanParam);
+        break;
+    }
+
+    if (showBanner) *showBanner = banner;
+    if (tag) *tag = bannerTag;
+    if (accent) *accent = col;
+    return text;
+}
+
+void Window::addEvent(const QString &text, bool topBanner, const QString &bannerTag, const QColor &bannerAccent) {
     const QString line = QDateTime::currentDateTime().toString("HH:mm:ss") + QStringLiteral("  ") + text;
     // 先构造未插入的 item，再 insertItem(0)，避免“同一 item 已在列表中再次插入”
     auto *item = new QListWidgetItem(line);
-    // 参考 ClearWei：判罚=红、兑换/经济=绿、阶段/比分=蓝、其它事件=金
     QColor color("#ffc971");
-    if (text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血")) || text.contains(QStringLiteral("罚")))
+    if (text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血")) || text.contains(QStringLiteral("罚"))
+        || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击")) || text.contains(QStringLiteral("阵亡")))
         color = QColor("#ff5a67");
-    else if (text.contains(QStringLiteral("兑换")) || text.contains(QStringLiteral("经济")) || text.contains(QStringLiteral("金币")))
+    else if (text.contains(QStringLiteral("兑换")) || text.contains(QStringLiteral("经济")) || text.contains(QStringLiteral("金币"))
+             || text.contains(QStringLiteral("恢复")) || text.contains(QStringLiteral("复活")) || text.contains(QStringLiteral("激活")))
         color = QColor("#7fe0a8");
-    else if (text.contains(QStringLiteral("局")) || text.contains(QStringLiteral("阶段")) || text.contains(QStringLiteral("比分")))
+    else if (text.contains(QStringLiteral("局")) || text.contains(QStringLiteral("阶段")) || text.contains(QStringLiteral("比分"))
+             || text.contains(QStringLiteral("控制变更")))
         color = QColor("#6fb6ff");
     item->setForeground(color);
     events_->insertItem(0, item);
     while (events_->count() > 100) delete events_->takeItem(events_->count() - 1);
     if (hudFeed_) {
-        const bool sticky = text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血"));
+        const bool sticky = text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血"))
+            || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击"));
         hudFeed_->pushMessage(QDateTime::currentDateTime().toString("HH:mm:ss"), text, color, sticky);
+    }
+    if (topBanner && eventAlert_) {
+        eventAlert_->pushAlert(bannerTag.isEmpty() ? QStringLiteral("提示") : bannerTag,
+                               text, bannerAccent.isValid() ? bannerAccent : color);
     }
 }
 

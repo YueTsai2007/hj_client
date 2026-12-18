@@ -183,8 +183,13 @@ void Window::buildCombatView() {
         for (int i = 0; i < 4; ++i) {
             auto *row = new QHBoxLayout;
             row->setSpacing(6);
-            auto *name = hudLabel(QStringLiteral("%1 %2").arg(squadIds.at(i)).arg(squadNames.at(i)), 10, muted, strip);
-            name->setFixedWidth(56);
+            const bool isSelf = ally && squadIds.at(i) == static_cast<int>(number_);
+            const QString rowTitle = QStringLiteral("%1%2 %3")
+                .arg(isSelf ? QStringLiteral("★ ") : QString())
+                .arg(squadIds.at(i))
+                .arg(squadNames.at(i));
+            auto *name = hudLabel(rowTitle, 10, isSelf ? ui_theme::kGoldLight : muted, strip, isSelf);
+            name->setFixedWidth(64);
             hudFonts_.append({name, 10});
             names[static_cast<size_t>(i)] = name;
             auto *bar = new TacticalBar(strip);
@@ -211,68 +216,78 @@ void Window::buildCombatView() {
     buildSquad(true, hudAllyName_, hudAllyHp_, hudAllyAmmo_, hudAllyHpBar_);
     buildSquad(false, hudEnemyName_, hudEnemyHp_, hudEnemyAmmo_, hudEnemyHpBar_);
 
-    // 5. 左下角：本机液态玻璃仪表盘（双栏高密度：左 HP + 右独立热量条/弹量/增益 + 底 8 模块微胶囊）
+    // 5. 左下角：本机战备微仪表盘（车号 / 弹量 / 热量条 / 增益 / 8 模块自检）
     hudSelfCard_ = makeCard(ui_theme::kGold, true, 120);
     auto *selfOuter = new QVBoxLayout(hudSelfCard_);
-    selfOuter->setContentsMargins(14, 9, 14, 8);
+    selfOuter->setContentsMargins(13, 8, 13, 8);
     selfOuter->setSpacing(6);
 
-    auto *selfCols = new QHBoxLayout;
-    selfCols->setSpacing(14);
-
-    // 左栏：车号 + 兵种 + 本机大血量 + 残影血条
-    auto *leftCol = new QVBoxLayout;
-    leftCol->setSpacing(4);
-    auto *selfTop = new QHBoxLayout;
-    selfTop->setSpacing(8);
-    hudSelfId_ = hudLabel(QStringLiteral("--"), 26, ui_theme::kGoldLight, hudSelfCard_, true);
-    auto *selfRole = hudLabel(roleLabel(), 11, muted, hudSelfCard_);
-    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 28, primary, hudSelfCard_, true);
-    hudSelfHp_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfId_, 26});
-    hudFonts_.append({selfRole, 11});
-    hudFonts_.append({hudSelfHp_, 28});
-    selfTop->addWidget(hudSelfId_);
-    selfTop->addWidget(selfRole);
-    selfTop->addStretch();
-    selfTop->addWidget(hudSelfHp_);
-    hudSelfBar_ = new TacticalBar(hudSelfCard_);
-    hudSelfBar_->setAccent(allyAccent);
-    hudSelfBar_->setFixedHeight(7);
-    leftCol->addLayout(selfTop);
-    leftCol->addWidget(hudSelfBar_);
-
-    // 右栏：剩余弹量 + 独立热量条 + 增益/复活状态
-    auto *rightCol = new QVBoxLayout;
-    rightCol->setSpacing(4);
-    auto *ammoRow = new QHBoxLayout;
-    ammoRow->setSpacing(6);
-    hudSelfAmmoLbl_ = hudLabel(QStringLiteral("弹量 --"), 13, ui_theme::kGoldLight, hudSelfCard_, true);
-    hudSelfBuffLbl_ = hudLabel(QStringLiteral("复活 就绪"), 10, ui_theme::kGreen, hudSelfCard_, true);
+    auto *selfHeader = new QHBoxLayout;
+    selfHeader->setSpacing(8);
+    hudSelfId_ = hudLabel(QStringLiteral("--"), 22, ui_theme::kGoldLight, hudSelfCard_, true);
+    auto *selfRole = hudLabel(roleLabel(), 10, muted, hudSelfCard_);
+    hudSelfBuffLbl_ = hudLabel(QStringLiteral("待机"), 10, ui_theme::kGreen, hudSelfCard_, true);
     hudSelfBuffLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    hudFonts_.append({hudSelfAmmoLbl_, 13});
+    hudFonts_.append({hudSelfId_, 22});
+    hudFonts_.append({selfRole, 10});
     hudFonts_.append({hudSelfBuffLbl_, 10});
-    ammoRow->addWidget(hudSelfAmmoLbl_);
-    ammoRow->addStretch();
-    ammoRow->addWidget(hudSelfBuffLbl_);
+    selfHeader->addWidget(hudSelfId_);
+    selfHeader->addWidget(selfRole);
+    selfHeader->addStretch();
+    selfHeader->addWidget(hudSelfBuffLbl_);
+
+    auto *ammoHeatHead = new QHBoxLayout;
+    ammoHeatHead->setSpacing(8);
+    hudSelfAmmoLbl_ = hudLabel(QStringLiteral("弹量 --"), 12, ui_theme::kGoldLight, hudSelfCard_, true);
     hudSelfHeatLbl_ = hudLabel(QStringLiteral("热量 -- / --"), 10, muted, hudSelfCard_);
+    hudSelfHeatLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hudFonts_.append({hudSelfAmmoLbl_, 12});
     hudFonts_.append({hudSelfHeatLbl_, 10});
+    ammoHeatHead->addWidget(hudSelfAmmoLbl_);
+    ammoHeatHead->addStretch();
+    ammoHeatHead->addWidget(hudSelfHeatLbl_);
+
     hudSelfHeatBar_ = new TacticalBar(hudSelfCard_);
     hudSelfHeatBar_->setAccent(ui_theme::kCyan);
     hudSelfHeatBar_->setFixedHeight(6);
-    rightCol->addLayout(ammoRow);
-    rightCol->addWidget(hudSelfHeatLbl_);
-    rightCol->addWidget(hudSelfHeatBar_);
 
-    selfCols->addLayout(leftCol, 55);
-    selfCols->addLayout(rightCol, 45);
-    selfOuter->addLayout(selfCols);
+    selfOuter->addLayout(selfHeader);
+    selfOuter->addLayout(ammoHeatHead);
+    selfOuter->addWidget(hudSelfHeatBar_);
 
     hudModuleStrip_ = new ModuleStrip(hudSelfCard_);
-    hudModuleStrip_->setFixedHeight(19);
+    hudModuleStrip_->setFixedHeight(20);
     selfOuter->addWidget(hudModuleStrip_);
 
-    // 6. 中下方：液态玻璃半透明悬浮消息流
+    // 5.5 中下方贴底边：独立本机显眼血量卡
+    hudSelfHpCard_ = makeCard(allyAccent, true, 134);
+    auto *hpLayout = new QVBoxLayout(hudSelfHpCard_);
+    hpLayout->setContentsMargins(16, 7, 16, 9);
+    hpLayout->setSpacing(5);
+
+    auto *hpTop = new QHBoxLayout;
+    hpTop->setSpacing(8);
+    const QString selfTitle = QStringLiteral("本机 · %1").arg(roleLabel());
+    hudSelfHpTag_ = hudLabel(selfTitle, 11, ui_theme::kGoldLight, hudSelfHpCard_, true);
+    hudSelfHp_ = hudLabel(QStringLiteral("-- / --"), 32, primary, hudSelfHpCard_, true);
+    hudSelfHp_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hudSelfHpPct_ = hudLabel(QStringLiteral("--"), 14, ui_theme::kTextSecondary, hudSelfHpCard_, true);
+    hudSelfHpPct_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hudFonts_.append({hudSelfHpTag_, 11});
+    hudFonts_.append({hudSelfHp_, 32});
+    hudFonts_.append({hudSelfHpPct_, 14});
+    hpTop->addWidget(hudSelfHpTag_);
+    hpTop->addStretch();
+    hpTop->addWidget(hudSelfHp_);
+    hpTop->addWidget(hudSelfHpPct_);
+
+    hudSelfBar_ = new TacticalBar(hudSelfHpCard_);
+    hudSelfBar_->setAccent(allyAccent);
+    hudSelfBar_->setFixedHeight(10);
+    hpLayout->addLayout(hpTop);
+    hpLayout->addWidget(hudSelfBar_);
+
+    // 6. 中下方（紧贴本机血量卡上方）：液态玻璃半透明悬浮消息流
     hudFeed_ = new FloatingMessageFeed(hud);
     hudFeed_->setBackdropSource(combatVideo_);
 
@@ -386,8 +401,12 @@ void Window::buildCombatView() {
         });
     }
 
-    // 8. 中心动态战术准星
+    // 8. 中心动态战术准星 + 关键事件顶部提示 + 阵亡复活半透明浮层
     crosshair_ = new Crosshair(hud);
+    eventAlert_ = new EventAlertOverlay(hud);
+    eventAlert_->setBackdropSource(combatVideo_);
+    deathOverlay_ = new DeathOverlay(hud);
+    deathOverlay_->setBackdropSource(combatVideo_);
     syncOverlayVisibility();
 
     combat_->setLayoutHandler([this](const QRectF &content) { layoutCombatHud(content); });
@@ -395,8 +414,9 @@ void Window::buildCombatView() {
 }
 
 void Window::syncOverlayVisibility() {
+    const bool deadShown = deathOverlay_ && deathOverlay_->isVisible();
     crosshair_->setVisible(combatVideo_->hasFrame() && combat_->stack()->currentIndex() == 0
-                           && crosshairAction_->isChecked() && hudShortcutPanel_->isHidden());
+                           && crosshairAction_->isChecked() && hudShortcutPanel_->isHidden() && !deadShown);
 }
 
 void Window::layoutCombatHud(const QRectF &content) {
@@ -435,8 +455,9 @@ void Window::layoutCombatHud(const QRectF &content) {
     // 顶部中央下方：战局经济 / 控制度 / 伤害 / 买活 液态玻璃微条
     const int stripW = qMin(W - 540, qMax(580, sc(760)));
     const int stripH = qMax(30, sc(36));
+    const bool stripShown = !focusMode_ && stripW >= 520;
     if (hudTacticalStripCard_) {
-        hudTacticalStripCard_->setVisible(!focusMode_ && stripW >= 520);
+        hudTacticalStripCard_->setVisible(stripShown);
         hudTacticalStripCard_->setGeometry((W - stripW) / 2, margin + clockH + sc(6), stripW, stripH);
     }
 
@@ -481,9 +502,9 @@ void Window::layoutCombatHud(const QRectF &content) {
     const int helpW = qMax(336, sc(410));
     hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
 
-    // 左下角：本机液态玻璃双栏仪表盘
-    const int selfW = qMax(410, sc(535));
-    const int selfH = qMax(110, sc(140));
+    // 左下角：本机战备微仪表盘
+    const int selfW = qMax(310, sc(385));
+    const int selfH = qMax(104, sc(126));
     if (hudSelfCard_) hudSelfCard_->setGeometry(margin, H - margin - selfH, selfW, selfH);
     if (hudModuleStrip_) {
         hudModuleStrip_->setFixedHeight(qMax(20, sc(24)));
@@ -497,8 +518,10 @@ void Window::layoutCombatHud(const QRectF &content) {
             hudMapCard_->hide();
         } else {
             hudMapCard_->show();
-            mapW = minimapMode_ == 1 ? qMin(W - margin * 2 - selfW - sc(28), sc(680)) : qMin(W - 2 * margin - selfW - gap, qMax(284, sc(408)));
-            const int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(430)) : sc(260);
+            mapW = minimapMode_ == 1
+                ? qMax(300, qMin(W - margin * 2 - selfW - sc(380), sc(600)))
+                : qMin(W - 2 * margin - selfW - gap, qMax(268, sc(380)));
+            const int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
             hudMapCard_->setGeometry(W - margin - mapW, H - margin - mapH, mapW, mapH);
         }
     }
@@ -506,20 +529,43 @@ void Window::layoutCombatHud(const QRectF &content) {
     const int rightLimit = mapW ? hudMapCard_->y() : H - margin;
     hudMechPanel_->setVisible(!focusMode_ && sideTopY + mechH + gap <= rightLimit);
 
-    // 窄屏或放大地图时，把事件移到本机卡片上方。
+    // 底部居中贴底边：独立本机血量卡 + 紧贴其上方的半透明消息流
+    const int bottomEdgePad = qMax(5, sc(7));
+    const int centerLeft = focusMode_ ? margin : margin + selfW + sc(14);
+    const int centerRight = W - margin - (mapW > 0 ? mapW + sc(14) : 0);
+    const int centerAvail = qMax(320, centerRight - centerLeft);
+    const int selfHpH = qMax(66, sc(82));
+    const int selfHpW = qMin(centerAvail, qMax(380, sc(480)));
+    const int selfHpX = centerLeft + (centerAvail - selfHpW) / 2;
+    const int selfHpY = H - bottomEdgePad - selfHpH;
+    if (hudSelfHpCard_) hudSelfHpCard_->setGeometry(selfHpX, selfHpY, selfHpW, selfHpH);
+
     if (hudFeed_) {
         hudFeed_->setVisible(!focusMode_);
-        const int feedLeft = margin + selfW + sc(16);
-        const int feedRight = W - margin - (mapW > 0 ? mapW + sc(16) : 0);
-        const bool compact = feedRight - feedLeft < 300;
-        const int feedH = compact && H < 650 ? 60 : qMax(94, sc(116));
-        const int feedW = compact ? selfW : qMin(feedRight - feedLeft, sc(820));
-        const int x = compact ? margin : feedLeft + (feedRight - feedLeft - feedW) / 2;
-        const int y = H - margin - feedH - (compact ? selfH + gap : 0);
-        hudFeed_->setGeometry(x, y, feedW, feedH);
-        if (compact && hudTelemetryPanel_->geometry().bottom() >= y) hudTelemetryPanel_->hide();
-        if (compact && hudEconPanel_->geometry().bottom() >= y) hudEconPanel_->hide();
+        const int feedGap = qMax(5, sc(7));
+        const int feedH = qMax(76, sc(96));
+        const int feedW = qMin(centerAvail, qMax(selfHpW, sc(560)));
+        const int feedX = centerLeft + (centerAvail - feedW) / 2;
+        const int feedY = selfHpY - feedGap - feedH;
+        hudFeed_->setGeometry(feedX, feedY, feedW, feedH);
         hudFeed_->setScale(hudScale_);
+    }
+
+    if (eventAlert_) {
+        const int alertW = qMin(W - 2 * squadW - 4 * margin, qMax(380, sc(560)));
+        const int alertH = qMax(74, sc(88));
+        const int alertTop = stripShown
+            ? (margin + clockH + sc(6) + stripH + sc(8))
+            : (margin + topH + sc(10));
+        eventAlert_->setGeometry((W - alertW) / 2, alertTop, alertW, alertH);
+        eventAlert_->setScale(hudScale_);
+    }
+
+    if (deathOverlay_) {
+        const int deathW = qMin(W - sc(120), qMax(380, sc(470)));
+        const int deathH = qMax(184, sc(220));
+        deathOverlay_->setGeometry((W - deathW) / 2, (H - deathH) / 2 - sc(10), deathW, deathH);
+        deathOverlay_->setScale(hudScale_);
     }
 
     if (crosshair_) {
@@ -541,6 +587,6 @@ void Window::layoutCombatHud(const QRectF &content) {
         card->setRadius(qMax(10.0, 14.0 * hudScale_));
     if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
     if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
-    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(4, sc(7)));
+    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(8, sc(11)));
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
 }

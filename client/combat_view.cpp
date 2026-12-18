@@ -3,6 +3,7 @@
 #include "ui_theme.h"
 #include "video_view.h"
 
+#include <QDateTime>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
@@ -841,5 +842,299 @@ void ModuleStrip::paintEvent(QPaintEvent *) {
         ui_theme::drawGlassPill(p, cell, 5.0, bg, border, true);
         p.setPen(txt);
         p.drawText(cell, Qt::AlignCenter, QString::fromUtf8(labels[i]));
+    }
+}
+
+// ---------------- DeathOverlay (Translucent Liquid Glass Card) ----------------
+
+DeathOverlay::DeathOverlay(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    animTimer_ = new QTimer(this);
+    animTimer_->setInterval(50);
+    connect(animTimer_, &QTimer::timeout, this, [this] {
+        pulsePhase_ += 0.14;
+        if (pulsePhase_ > 6.2831853) pulsePhase_ -= 6.2831853;
+        update();
+    });
+    hide();
+}
+
+void DeathOverlay::setState(const State &state) {
+    if (state_ == state) return;
+    state_ = state;
+    setVisible(state_.active);
+    if (state_.active) {
+        if (!animTimer_->isActive()) animTimer_->start();
+        raise();
+    } else {
+        animTimer_->stop();
+    }
+    update();
+}
+
+void DeathOverlay::paintEvent(QPaintEvent *) {
+    if (!state_.active || width() <= 0 || height() <= 0) return;
+
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    const QRectF box = QRectF(rect()).adjusted(2.0, 2.0, -2.0, -2.0);
+    const qreal radius = qMax(14.0, 18.0 * scale_);
+    QPainterPath path;
+    path.addRoundedRect(box, radius, radius);
+
+    QImage backdrop;
+    QSizeF targetSize;
+    QPointF originInVideo;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        nullptr,
+        QImage(),
+        backdrop, targetSize, originInVideo);
+    ui_theme::drawLiquidGlass(p, path, box, backdrop, targetSize, originInVideo, ui_theme::kRed, 128);
+
+    // Subtle animated crimson pulse rim
+    const qreal pulse = 0.55 + 0.45 * std::sin(pulsePhase_);
+    QColor rim = ui_theme::kRed;
+    rim.setAlpha(qRound(115 + 75 * pulse));
+    p.setPen(QPen(rim, 1.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+
+    const qreal padX = qMax(16.0, 22.0 * scale_);
+    const qreal padY = qMax(12.0, 16.0 * scale_);
+    const qreal innerW = box.width() - padX * 2.0;
+
+    // Header badge + Status title
+    QFont badgeFont = p.font();
+    badgeFont.setPixelSize(qMax(12, qRound(13.0 * scale_)));
+    badgeFont.setBold(true);
+    p.setFont(badgeFont);
+
+    const QString badgeText = state_.isPendingRespawn ? QStringLiteral("等待复活") : QStringLiteral("本机已阵亡");
+    const qreal badgeW = qMax(88.0, 96.0 * scale_);
+    const qreal badgeH = qMax(24.0, 26.0 * scale_);
+    const QRectF badgeRect(box.left() + padX, box.top() + padY, badgeW, badgeH);
+    ui_theme::drawGlassPill(p, badgeRect, 8.0, QColor(255, 70, 85, 86), QColor(255, 110, 125, 190), true);
+    p.setPen(QColor("#ffe5e8"));
+    p.drawText(badgeRect, Qt::AlignCenter, badgeText);
+
+    QFont titleFont = p.font();
+    titleFont.setPixelSize(qMax(16, qRound(20.0 * scale_)));
+    titleFont.setBold(true);
+    p.setFont(titleFont);
+    p.setPen(ui_theme::kTextPrimary);
+    const QRectF killerRect(badgeRect.right() + 12.0 * scale_, box.top() + padY - 1.0,
+                            innerW - badgeW - 12.0 * scale_, badgeH + 2.0);
+    const QString killerLabel = state_.killerText.isEmpty()
+        ? QStringLiteral("击毁来源：待裁判统计")
+        : QStringLiteral("被 %1 击毁").arg(state_.killerText);
+    p.drawText(killerRect, Qt::AlignLeft | Qt::AlignVCenter, killerLabel);
+
+    // Damage breakdown line
+    QFont subFont = p.font();
+    subFont.setPixelSize(qMax(12, qRound(13.0 * scale_)));
+    subFont.setBold(false);
+    p.setFont(subFont);
+    p.setPen(ui_theme::kTextSecondary);
+    auto fmtDmg = [](int v) { return v >= 0 ? QString::number(v) : QStringLiteral("--"); };
+    const QString dmgLine = QStringLiteral("战损统计：总伤 %1  ·  小弹丸 %2  ·  大弹丸 %3  ·  判罚 %4")
+        .arg(fmtDmg(state_.totalDamage), fmtDmg(state_.smallDamage),
+             fmtDmg(state_.largeDamage), fmtDmg(state_.penaltyDamage));
+    const qreal dmgY = badgeRect.bottom() + 12.0 * scale_;
+    const qreal dmgH = qMax(20.0, 22.0 * scale_);
+    p.drawText(QRectF(box.left() + padX, dmgY, innerW, dmgH), Qt::AlignLeft | Qt::AlignVCenter, dmgLine);
+
+    // Respawn progress row
+    const qreal barLabelY = dmgY + dmgH + 10.0 * scale_;
+    const qreal barLabelH = qMax(18.0, 20.0 * scale_);
+    subFont.setBold(true);
+    p.setFont(subFont);
+    const bool hasProgress = state_.totalProgress > 0 && state_.currentProgress >= 0;
+    const qreal ratio = hasProgress ? qBound(0.0, static_cast<qreal>(state_.currentProgress) / state_.totalProgress, 1.0) : 0.0;
+    const QString progLeft = state_.isPendingRespawn ? QStringLiteral("复活读条进度") : QStringLiteral("复活状态");
+    const QString progRight = hasProgress
+        ? QStringLiteral("%1 / %2 (%3%)").arg(state_.currentProgress).arg(state_.totalProgress).arg(qRound(ratio * 100.0))
+        : QStringLiteral("--");
+    p.setPen(ui_theme::kTextSecondary);
+    p.drawText(QRectF(box.left() + padX, barLabelY, innerW * 0.55, barLabelH), Qt::AlignLeft | Qt::AlignVCenter, progLeft);
+    p.setPen(hasProgress && ratio >= 0.99 ? ui_theme::kGreen : ui_theme::kGoldLight);
+    p.drawText(QRectF(box.left() + padX + innerW * 0.45, barLabelY, innerW * 0.55, barLabelH), Qt::AlignRight | Qt::AlignVCenter, progRight);
+
+    const qreal barY = barLabelY + barLabelH + 6.0 * scale_;
+    const qreal barH = qMax(10.0, 12.0 * scale_);
+    const QRectF trackRect(box.left() + padX, barY, innerW, barH);
+    ui_theme::drawGlassPill(p, trackRect, barH * 0.5, QColor(14, 24, 36, 170), QColor(180, 212, 245, 72), false);
+    if (ratio > 0.0) {
+        const qreal fillW = qMax(barH, innerW * ratio);
+        const QRectF fillRect(trackRect.left(), trackRect.top(), qMin(innerW, fillW), barH);
+        QPainterPath fillPath;
+        fillPath.addRoundedRect(fillRect, barH * 0.5, barH * 0.5);
+        QLinearGradient grad(fillRect.topLeft(), fillRect.topRight());
+        grad.setColorAt(0.0, ui_theme::kGold);
+        grad.setColorAt(1.0, ui_theme::kGreen);
+        p.fillPath(fillPath, grad);
+    }
+
+    // Bottom prompt pill
+    const qreal pillH = qMax(28.0, 32.0 * scale_);
+    const QRectF pillRect(box.left() + padX, box.bottom() - padY - pillH, innerW, pillH);
+    QString actionText;
+    QColor pillBg, pillBorder, pillTxt;
+    if (state_.canFreeRespawn) {
+        actionText = QStringLiteral("✓ 可免费复活 · 等待系统放行");
+        pillBg = QColor(92, 230, 160, 48);
+        pillBorder = QColor(92, 230, 160, 165);
+        pillTxt = QColor("#c6ffe1");
+    } else if (state_.canPayRespawn) {
+        const QString goldStr = state_.payGold >= 0 ? QString::number(state_.payGold) : QStringLiteral("--");
+        actionText = QStringLiteral("按 [O] 立即买活 · 消耗 %1 金币").arg(goldStr);
+        pillBg = QColor(232, 160, 62, 62);
+        pillBorder = QColor(255, 201, 113, 210);
+        pillTxt = ui_theme::kGoldLight;
+    } else {
+        const QString goldStr = state_.payGold >= 0 ? QStringLiteral("买活需 %1 金币 · 暂不可买活").arg(state_.payGold)
+                                                    : QStringLiteral("买活状态待更新 · 暂不可买活");
+        actionText = goldStr;
+        pillBg = QColor(255, 255, 255, 24);
+        pillBorder = QColor(180, 208, 236, 75);
+        pillTxt = ui_theme::kTextSecondary;
+    }
+    ui_theme::drawGlassPill(p, pillRect, 9.0, pillBg, pillBorder, true);
+    QFont pillFont = p.font();
+    pillFont.setPixelSize(qMax(13, qRound(14.0 * scale_)));
+    pillFont.setBold(true);
+    p.setFont(pillFont);
+    p.setPen(pillTxt);
+    p.drawText(pillRect, Qt::AlignCenter, actionText);
+}
+
+// ---------------- EventAlertOverlay (Top-Center Banner) ----------------
+
+EventAlertOverlay::EventAlertOverlay(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    fadeTimer_ = new QTimer(this);
+    fadeTimer_->setInterval(50);
+    connect(fadeTimer_, &QTimer::timeout, this, [this] {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        bool changed = false;
+        for (int i = alerts_.size() - 1; i >= 0; --i) {
+            if (now >= alerts_[i].expiresAt) {
+                alerts_.removeAt(i);
+                changed = true;
+            }
+        }
+        if (alerts_.isEmpty()) {
+            fadeTimer_->stop();
+            hide();
+            return;
+        }
+        Q_UNUSED(changed);
+        update();
+    });
+    hide();
+}
+
+void EventAlertOverlay::pushAlert(const QString &tag, const QString &message, const QColor &accent, int durationMs) {
+    if (message.trimmed().isEmpty()) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString sig = tag + QLatin1Char('|') + message;
+    if (sig == lastSignature_ && now - lastPushMs_ < 1200) return;
+    lastSignature_ = sig;
+    lastPushMs_ = now;
+
+    AlertItem item;
+    item.tag = tag;
+    item.message = message;
+    item.accent = accent;
+    item.durationMs = qMax(1500, durationMs);
+    item.expiresAt = now + item.durationMs;
+    alerts_.prepend(item);
+    while (alerts_.size() > 2) alerts_.removeLast();
+
+    show();
+    raise();
+    if (!fadeTimer_->isActive()) fadeTimer_->start();
+    update();
+}
+
+void EventAlertOverlay::clear() {
+    alerts_.clear();
+    lastSignature_.clear();
+    lastPushMs_ = 0;
+    fadeTimer_->stop();
+    hide();
+    update();
+}
+
+void EventAlertOverlay::paintEvent(QPaintEvent *) {
+    if (alerts_.isEmpty() || width() <= 0 || height() <= 0) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    QImage backdrop;
+    QSizeF targetSize;
+    QPointF originInVideo;
+    ui_theme::resolveWidgetBackdrop(
+        this,
+        backdropSource_,
+        backdropSource_ ? backdropSource_->blurredBackdrop() : QImage(),
+        nullptr,
+        QImage(),
+        backdrop, targetSize, originInVideo);
+
+    const qreal pillH = qMax(32.0, 36.0 * scale_);
+    const qreal gap = qMax(5.0, 7.0 * scale_);
+
+    for (int i = 0; i < alerts_.size(); ++i) {
+        const auto &a = alerts_.at(i);
+        const qint64 rem = a.expiresAt - now;
+        if (rem <= 0) continue;
+        const qreal opacity = rem < 650 ? qBound(0.0, rem / 650.0, 1.0) : 1.0;
+
+        p.save();
+        p.setOpacity(opacity);
+
+        const QRectF rowBox(2.0, i * (pillH + gap) + 1.0, width() - 4.0, pillH);
+        const qreal radius = pillH * 0.44;
+        QPainterPath path;
+        path.addRoundedRect(rowBox, radius, radius);
+        ui_theme::drawLiquidGlass(p, path, rowBox, backdrop, targetSize, originInVideo, a.accent, 118);
+
+        // Left category tag pill
+        QFont tagFont = p.font();
+        tagFont.setPixelSize(qMax(12, qRound(13.0 * scale_)));
+        tagFont.setBold(true);
+        p.setFont(tagFont);
+        const QFontMetrics fmTag(tagFont);
+        const qreal tagW = qMax(52.0, fmTag.horizontalAdvance(a.tag) + 18.0 * scale_);
+        const QRectF tagRect(rowBox.left() + 8.0 * scale_, rowBox.top() + 5.0 * scale_,
+                             tagW, rowBox.height() - 10.0 * scale_);
+        QColor tagBg = a.accent;
+        tagBg.setAlpha(72);
+        QColor tagBorder = a.accent;
+        tagBorder.setAlpha(200);
+        ui_theme::drawGlassPill(p, tagRect, 7.0, tagBg, tagBorder, true);
+        p.setPen(QColor("#f5f9ff"));
+        p.drawText(tagRect, Qt::AlignCenter, a.tag);
+
+        // Message body
+        QFont msgFont = p.font();
+        msgFont.setPixelSize(qMax(13, qRound(14.5 * scale_)));
+        msgFont.setBold(true);
+        p.setFont(msgFont);
+        p.setPen(ui_theme::kTextPrimary);
+        const QRectF msgRect(tagRect.right() + 12.0 * scale_, rowBox.top(),
+                             rowBox.right() - tagRect.right() - 22.0 * scale_, rowBox.height());
+        const QString elided = QFontMetrics(msgFont).elidedText(a.message, Qt::ElideRight, qRound(msgRect.width()));
+        p.drawText(msgRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+
+        p.restore();
     }
 }

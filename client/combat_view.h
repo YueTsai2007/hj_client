@@ -195,3 +195,73 @@ private:
     bool blinkOn_ = true;
     QTimer *blinkTimer_ = nullptr;
 };
+
+// 阵亡与复活状态半透明液态玻璃浮层（仅在本机阵亡/待复活时显示，不阻断快捷键）。
+class DeathOverlay : public QWidget {
+public:
+    struct State {
+        bool active = false;
+        bool isPendingRespawn = false;
+        QString killerText;
+        int totalDamage = -1;
+        int smallDamage = -1;
+        int largeDamage = -1;
+        int penaltyDamage = -1;
+        int currentProgress = -1;
+        int totalProgress = -1;
+        bool canFreeRespawn = false;
+        bool canPayRespawn = false;
+        int payGold = -1;
+        bool operator==(const State &other) const {
+            return active == other.active && isPendingRespawn == other.isPendingRespawn
+                && killerText == other.killerText && totalDamage == other.totalDamage
+                && smallDamage == other.smallDamage && largeDamage == other.largeDamage
+                && penaltyDamage == other.penaltyDamage && currentProgress == other.currentProgress
+                && totalProgress == other.totalProgress && canFreeRespawn == other.canFreeRespawn
+                && canPayRespawn == other.canPayRespawn && payGold == other.payGold;
+        }
+    };
+
+    explicit DeathOverlay(QWidget *parent = nullptr);
+    void setState(const State &state);
+    void setBackdropSource(VideoView *source) { backdropSource_ = source; }
+    void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    State state_;
+    VideoView *backdropSource_ = nullptr;
+    qreal scale_ = 1.0;
+    qreal pulsePhase_ = 0.0;
+    QTimer *animTimer_ = nullptr;
+};
+
+// 顶部中央关键事件提示横幅（击杀、判罚、低血量、阶段切换、能量机关、基地受击等；最多叠放 2 条）。
+class EventAlertOverlay : public QWidget {
+public:
+    explicit EventAlertOverlay(QWidget *parent = nullptr);
+    void pushAlert(const QString &tag, const QString &message, const QColor &accent, int durationMs = 4500);
+    void clear();
+    void setBackdropSource(VideoView *source) { backdropSource_ = source; }
+    void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    struct AlertItem {
+        QString tag;
+        QString message;
+        QColor accent;
+        qint64 expiresAt = 0;
+        int durationMs = 4500;
+    };
+    QVector<AlertItem> alerts_;
+    QString lastSignature_;
+    qint64 lastPushMs_ = 0;
+    VideoView *backdropSource_ = nullptr;
+    qreal scale_ = 1.0;
+    QTimer *fadeTimer_ = nullptr;
+};

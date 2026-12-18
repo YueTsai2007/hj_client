@@ -330,6 +330,7 @@ void Window::refreshSummary() {
     if (modulePanel_ || hudModuleStrip_) {
         static const char *keys[8] = {"powerManager", "rfid", "lightStrip", "smallShooter",
                                       "bigShooter", "uwb", "armor", "videoTransmission"};
+        static const char *labels[8] = {"电源管理", "RFID", "灯带", "小发射", "大发射", "UWB", "装甲", "图传"};
         const auto modules = messageFields("RobotModuleStatus");
         std::array<int, 8> states{{-1, -1, -1, -1, -1, -1, -1, -1}};
         for (size_t i = 0; i < moduleDots_.size(); ++i) {
@@ -343,6 +344,14 @@ void Window::refreshSummary() {
             if (moduleDots_[i]) moduleDots_[i]->setStyleSheet(QStringLiteral("color:%1;font-size:12px;").arg(color));
         }
         if (hudModuleStrip_) hudModuleStrip_->setStates(states);
+        // 模块离线/恢复仅记录在底部消息流与事件日志，不弹出顶部关键事件横幅
+        for (size_t i = 0; i < states.size(); ++i) {
+            if (lastModuleStates_[i] == 1 && states[i] == 0)
+                addEvent(QStringLiteral("模块离线：%1").arg(QString::fromUtf8(labels[i])));
+            else if (lastModuleStates_[i] == 0 && states[i] == 1)
+                addEvent(QStringLiteral("模块恢复：%1").arg(QString::fromUtf8(labels[i])));
+        }
+        lastModuleStates_ = states;
     }
     // 顶部提示条：机制倒计时（GlobalSpecialMechanism，数组形式）
     if (alert_) {

@@ -173,22 +173,103 @@ void Window::updateCombatHud() {
     if (hudSelfHp_) hudSelfHp_->setText(maxHp > 0 ? QStringLiteral("%1 / %2").arg(hp).arg(maxHp) : QStringLiteral("%1 / --").arg(hp));
 
     qreal hpRatio = -1.0;
+    const qint64 dynAge = dataAgeMs("RobotDynamicStatus");
+    const bool dynValid = dynAge >= 0 && dynAge <= dataTimeoutMs("RobotDynamicStatus");
+    bool hpOk = false;
+    const int hpValue = dynValid ? hp.toInt(&hpOk) : -1;
     if (hudSelfBar_) {
-        bool ok = false;
-        const int value = hp.toInt(&ok);
-        if (ok && maxHp > 0 && value <= maxHp) {
-            hpRatio = static_cast<qreal>(value) / maxHp;
+        if (hpOk && maxHp > 0 && hpValue <= maxHp) {
+            hpRatio = static_cast<qreal>(hpValue) / maxHp;
+            const bool deadHp = (hpValue == 0);
+            const bool lowHp = !deadHp && hpRatio <= 0.30;
+            const QColor barAccent = deadHp ? ui_theme::kRed : lowHp ? ui_theme::kGoldLight : allyColor;
+            hudSelfBar_->setAccent(barAccent);
             hudSelfBar_->setRatio(hpRatio);
+            if (hudSelfHpCard_) hudSelfHpCard_->setAccent(barAccent);
+            setHudLabelColor(hudSelfHp_, deadHp ? QColor("#ff6b77") : lowHp ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
+            if (hudSelfHpPct_) {
+                hudSelfHpPct_->setText(deadHp ? QStringLiteral("已阵亡") : QStringLiteral("%1%").arg(qRound(hpRatio * 100.0)));
+                setHudLabelColor(hudSelfHpPct_, deadHp ? QColor("#ff6b77") : lowHp ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
+            }
+            if (lowHp && !lowHpAlerted_) {
+                lowHpAlerted_ = true;
+                if (eventAlert_) {
+                    eventAlert_->pushAlert(QStringLiteral("低血量"),
+                                           QStringLiteral("本机生命值低于 30%（%1 / %2）").arg(hpValue).arg(maxHp),
+                                           ui_theme::kGoldLight, 5000);
+                }
+            } else if (hpRatio > 0.40) {
+                lowHpAlerted_ = false;
+            }
             if (vignette_) {
-                if (lastSelfHp_ > 0 && value < lastSelfHp_) vignette_->triggerHitFlash();
+                if (lastSelfHp_ > 0 && hpValue < lastSelfHp_) vignette_->triggerHitFlash();
                 vignette_->setLowHealthRatio(hpRatio);
             }
-            lastSelfHp_ = value;
+            lastSelfHp_ = hpValue;
         } else {
+            hudSelfBar_->setAccent(allyColor);
             hudSelfBar_->reset();
+            if (hudSelfHpCard_) hudSelfHpCard_->setAccent(allyColor);
+            setHudLabelColor(hudSelfHp_, ui_theme::kTextPrimary);
+            if (hudSelfHpPct_) {
+                hudSelfHpPct_->setText(QStringLiteral("--"));
+                setHudLabelColor(hudSelfHpPct_, ui_theme::kTextSecondary);
+            }
             lastSelfHp_ = -1;
             if (vignette_) vignette_->setLowHealthRatio(-1.0);
         }
+    }
+
+    // 阵亡 / 等待复活半透明浮层与准星联动
+    if (deathOverlay_) {
+        const qint64 respAge = dataAgeMs("RobotRespawnStatus");
+        const bool respValid = respAge >= 0 && respAge <= dataTimeoutMs("RobotRespawnStatus");
+        const qint64 injAge = dataAgeMs("RobotInjuryStat");
+        const bool injValid = injAge >= 0 && injAge <= dataTimeoutMs("RobotInjuryStat");
+        const auto pendingVal = respawn.value(QStringLiteral("isPendingRespawn"));
+        const bool isPending = respValid && pendingVal.isBool() && pendingVal.toBool();
+        const bool isDeadHp = hpOk && hpValue == 0;
+
+        DeathOverlay::State ds;
+        ds.active = isDeadHp || isPending;
+        ds.isPendingRespawn = isPending;
+        if (ds.active) {
+            if (injValid) {
+                const auto inj = messageFields("RobotInjuryStat");
+                auto intOpt = [&inj](const char *k) {
+                    const auto v = inj.value(QLatin1String(k));
+                    return v.isDouble() ? v.toInt() : -1;
+                };
+                ds.totalDamage = intOpt("totalDamage");
+                ds.smallDamage = intOpt("smallProjectileDamage");
+                ds.largeDamage = intOpt("largeProjectileDamage");
+                ds.penaltyDamage = intOpt("penaltyDamage");
+                const int killerId = intOpt("killerId");
+                if (killerId > 0) ds.killerText = formatRobotId(static_cast<uint32_t>(killerId), ownSide_);
+            }
+            if (respValid) {
+                auto intOpt = [&respawn](const char *k) {
+                    const auto v = respawn.value(QLatin1String(k));
+                    return v.isDouble() ? v.toInt() : -1;
+                };
+                ds.currentProgress = intOpt("currentRespawnProgress");
+                ds.totalProgress = intOpt("totalRespawnProgress");
+                ds.canFreeRespawn = respawn.value(QStringLiteral("canFreeRespawn")).toBool(false);
+                ds.canPayRespawn = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
+                ds.payGold = intOpt("goldCostForRespawn");
+            }
+            if (!wasDead_) {
+                lowHpAlerted_ = true;
+                addEvent(QStringLiteral("本机已阵亡%1").arg(ds.killerText.isEmpty() ? QString() : QStringLiteral(" · 被 %1 击毁").arg(ds.killerText)));
+            }
+        } else if (wasDead_ && hpOk && hpValue > 0) {
+            lowHpAlerted_ = false;
+            addEvent(QStringLiteral("本机已复活重返战场（%1 / %2 HP）").arg(hpValue).arg(maxHp),
+                     true, QStringLiteral("复活"), ui_theme::kGreen);
+        }
+        wasDead_ = ds.active;
+        deathOverlay_->setState(ds);
+        syncOverlayVisibility();
     }
 
     qreal heatRatio = -1.0;
@@ -407,8 +488,35 @@ void Window::updateCombatHud() {
                 ? QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>当前无激活特殊机制</td></tr>")
                 : QStringLiteral("<tr><td colspan='2' style='color:#8ea3b8'>等待机制数据</td></tr>");
         }
+        const auto runeObj = messageFields("RuneStatusSync");
         const auto coreState = number(messageFields("TechCoreMotionStateSync"), "basicState", QStringLiteral("--"));
-        const auto runeState = number(messageFields("RuneStatusSync"), "runeStatus", QStringLiteral("--"));
+        const auto runeState = number(runeObj, "runeStatus", QStringLiteral("--"));
+        const qint64 runeAge = dataAgeMs("RuneStatusSync");
+        if (runeAge >= 0 && runeAge <= dataTimeoutMs("RuneStatusSync") && runeObj.value(QStringLiteral("runeStatus")).isDouble()) {
+            const int st = runeObj.value(QStringLiteral("runeStatus")).toInt();
+            if (st != lastRuneStatus_ && (st >= 2 || lastRuneStatus_ >= 2)) {
+                QString desc;
+                QColor col = ui_theme::kCyan;
+                if (st == 2) { desc = QStringLiteral("能量机关进入可激活状态"); col = ui_theme::kGoldLight; }
+                else if (st == 3) { desc = QStringLiteral("能量机关已激活生效"); col = ui_theme::kGreen; }
+                else { desc = QStringLiteral("能量机关恢复待机"); col = ui_theme::kCyan; }
+                addEvent(desc, true, QStringLiteral("机关"), col);
+            }
+            lastRuneStatus_ = st;
+        }
+        const auto dartObj = messageFields("DartSelectTargetStatusSync");
+        const qint64 dartAge = dataAgeMs("DartSelectTargetStatusSync");
+        if (dartAge >= 0 && dartAge <= dataTimeoutMs("DartSelectTargetStatusSync") && dartObj.value(QStringLiteral("open")).isDouble()) {
+            const int open = dartObj.value(QStringLiteral("open")).toInt() != 0 ? 1 : 0;
+            if (open != lastDartOpen_ && (open == 1 || lastDartOpen_ == 1)) {
+                const QString target = number(dartObj, "targetId", QStringLiteral("--"));
+                const QString msg = open == 1
+                    ? QStringLiteral("飞镖发射闸门开启 · 当前目标 %1").arg(target)
+                    : QStringLiteral("飞镖发射闸门已关闭");
+                addEvent(msg, true, QStringLiteral("飞镖"), open == 1 ? ui_theme::kGoldLight : ui_theme::kCyan);
+            }
+            lastDartOpen_ = open;
+        }
         html += QStringLiteral(
             "<tr><td style='color:#9cb0c5'>科技核心状态</td><td align='right'><b style='color:#3ce8ff'>%1</b></td></tr>"
             "<tr><td style='color:#9cb0c5'>能量机关状态</td><td align='right'><b style='color:#ffc971'>%2</b></td></tr>"
