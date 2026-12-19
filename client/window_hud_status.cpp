@@ -453,7 +453,7 @@ void Window::updateCombatHud() {
     }
     if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
 
-    // 双方编队血条 + 每机弹量（robot_bullets）
+    // §2.2.4 血量覆盖双方，弹量仅属于己方。
     const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();
     int allyAlive = 0, enemyAlive = 0;
     const auto setSquadRow = [this, &bullets, &allyAlive, &enemyAlive, &setHudLabelColor](
@@ -470,7 +470,8 @@ void Window::updateCombatHud() {
         auto *ammoLbl = ammos[static_cast<size_t>(i)];
         if (!bar || !value) return;
         const size_t idx = static_cast<size_t>(index);
-        if (ammoLbl) {
+        if (ammoLbl && index >= 4) ammoLbl->hide();
+        if (ammoLbl && index < 4) {
             ammoLbl->setText(index < bullets.size() && bullets.at(index).isDouble()
                              ? QStringLiteral("%1发").arg(bullets.at(index).toInt())
                              : QStringLiteral("--发"));

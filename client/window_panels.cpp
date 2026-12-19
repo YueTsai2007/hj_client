@@ -47,7 +47,7 @@ void Window::buildExchangePanel() {
     qtyLabel->setStyleSheet(QStringLiteral("color:#8da0b3;font-size:12px;"));
     exchangeQty_ = new QSpinBox(exchangePanel_);
     exchangeQty_->setRange(0, 1000);
-    exchangeQty_->setSingleStep(10);
+    exchangeQty_->setSingleStep(role_ == Role::Infantry ? 10 : 1);
     exchangeQty_->setValue(100);
     exchangeQty_->setSuffix(QStringLiteral(" 发"));
     exchangeQty_->setStyleSheet(QStringLiteral(
@@ -73,10 +73,13 @@ void Window::buildExchangePanel() {
     }
     quickRow->addStretch();
     layout->addLayout(quickRow);
-    exchangeRemote_ = new QCheckBox(QStringLiteral("远程兑换（协议 cmd_type 5 / 6）"), panel);
+    exchangeRemote_ = new QCheckBox(QStringLiteral("远程兑换允许发弹量"), panel);
+    connect(exchangeRemote_, &QCheckBox::toggled, this, [this](bool remote) {
+        exchangeQty_->setSingleStep(!remote && role_ == Role::Infantry ? 10 : 1);
+    });
     exchangeRemote_->setStyleSheet(QStringLiteral("color:#8da0b3;font-size:13px;"));
     layout->addWidget(exchangeRemote_);
-    exchangeHint_ = new QLabel(QStringLiteral("数量须为 10 的倍数；发送后由客户端上行"), exchangePanel_);
+    exchangeHint_ = new QLabel(QStringLiteral("普通 17mm 兑换数量须为 10 的倍数"), exchangePanel_);
     exchangeHint_->setStyleSheet(QStringLiteral("color:#ffc46a;font-size:13px;"));
     layout->addWidget(exchangeHint_);
     exchangeStatus_ = new QLabel(exchangePanel_);
@@ -136,10 +139,7 @@ void Window::updateExchangePanel() {
     const QString kind = exchangeCmdType_ == 2 ? QStringLiteral("42mm") : exchangeCmdType_ == 1 ? QStringLiteral("17mm") : QString();
     exchangeKind_->setText(exchangeCmdType_ == 0
         ? QStringLiteral("当前兵种不支持兑换")
-        : QStringLiteral("类型：%1 弹丸（普通 cmd_type %2 / 远程 %3）")
-              .arg(kind)
-              .arg(exchangeCmdType_ == 2 ? 2 : 1)
-              .arg(exchangeCmdType_ == 2 ? 6 : 5));
+        : QStringLiteral("类型：%1 弹丸").arg(kind));
     const auto number = [](const QJsonObject &object, const char *key) {
         const auto value = object.value(QLatin1String(key));
         return value.isDouble() ? QString::number(value.toInt()) : QStringLiteral("--");
@@ -159,14 +159,13 @@ void Window::sendExchange() {
         return;
     }
     const int quantity = exchangeQty_->value();
-    if (quantity <= 0 || quantity % 10 != 0) {
-        exchangeHint_->setText(QStringLiteral("数量必须是 10 的正整数倍"));
+    const int cmdType = exchangeRemote_->isChecked() ? 5 : exchangeCmdType_;
+    if (quantity <= 0 || (cmdType == 1 && quantity % 10 != 0)) {
+        exchangeHint_->setText(quantity <= 0 ? QStringLiteral("数量必须为正整数")
+                                            : QStringLiteral("普通 17mm 兑换数量须为 10 的倍数"));
         return;
     }
     auto command = std::make_unique<rm2027::CommonCommand>();
-    // 协议 cmd_type：1=兑换17mm 2=兑换42mm 5=远程兑换发弹量 6=远程兑换血量
-    int cmdType = exchangeCmdType_;
-    if (exchangeRemote_ && exchangeRemote_->isChecked()) cmdType = exchangeCmdType_ == 2 ? 6 : 5;
     command->cmd_type = static_cast<uint32_t>(cmdType);
     command->param = static_cast<uint32_t>(quantity);
     if (client_->send(std::move(command))) {
@@ -197,7 +196,7 @@ void Window::buildModulePanelDock() {
 void Window::sendRespawn() {
     if (!client_) return;
     auto command = std::make_unique<rm2027::CommonCommand>();
-    command->cmd_type = 4;   // TODO: 以官方协议表核对“立即复活”的 cmd_type
+    command->cmd_type = 4;   // 兑换立即复活
     command->param = 0;
     if (client_->send(std::move(command))) {
         addEvent(QStringLiteral("买活请求已发送"));
