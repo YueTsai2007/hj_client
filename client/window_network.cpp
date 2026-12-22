@@ -21,7 +21,6 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QTimer>
-#include <QUuid>
 #include <utility>
 
 namespace {
@@ -64,10 +63,6 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     opt.host = host.toStdString();
     opt.port = port;
     opt.clientId = id.toStdString();
-    if (demoMode_) {
-        const QString session = QUuid::createUuid().toString(QUuid::Id128);
-        opt.clientId = (QStringLiteral("hj-demo-") + session.left(15)).toStdString();
-    }
     opt.subscribeAllDownlink = true;
     opt.logMessages = false;
     client_ = std::make_unique<rm2027::Client>(opt);
