@@ -32,8 +32,8 @@ inline const QColor kCyan("#3ce8ff");        // 战术青
 inline const QColor kGreen("#5ce6a0");       // 状态正常绿
 
 inline const QColor kTextPrimary("#f2f7fc");
-inline const QColor kTextSecondary("#a2b6ca");
-inline const QColor kTextMuted("#6e8399");
+inline const QColor kTextSecondary("#c6d5e3");
+inline const QColor kTextMuted("#94a8bc");
 
 // 45° 斜切角战术面板轮廓（右上与左下切角，呼应悍匠闪电斜线）
 inline QPainterPath chamferedRect(const QRectF &r, qreal cut) {
@@ -274,7 +274,7 @@ inline void drawLiquidGlass(QPainter &p,
     }
 
     // 2. 自适应亮度透光深色染色膜（兼顾高通透感与强光底图下的文字高对比度）
-    const int lumaBoost = luma > 115 ? qMin(58, (luma - 115) * 58 / 140) : 0;
+    const int lumaBoost = luma > 80 ? qMin(96, (luma - 80) * 96 / 100) : 0;
     const int baseA = qBound(54, darkAlpha + lumaBoost, 205);
     QLinearGradient tint(r.topLeft(), r.bottomLeft());
     tint.setColorAt(0.0, QColor(18, 28, 44, qMax(46, baseA - 18)));
