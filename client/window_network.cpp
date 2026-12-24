@@ -192,8 +192,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalUnitStatus")) return;
             const auto &fields = record.fields;
             if (self->ownSide_ >= 0) {
-                const QString allyText = fieldValue(fields, self->ownSide_ == 0 ? "baseHealth" : "enemyBaseHealth");
-                const QString enemyText = fieldValue(fields, self->ownSide_ == 0 ? "enemyBaseHealth" : "baseHealth");
+                const QString allyText = fieldValue(fields, "baseHealth");
+                const QString enemyText = fieldValue(fields, "enemyBaseHealth");
                 bool okA = false, okE = false;
                 const uint valA = allyText.toUInt(&okA);
                 const uint valE = enemyText.toUInt(&okE);

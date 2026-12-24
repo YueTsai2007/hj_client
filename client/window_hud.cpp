@@ -435,6 +435,15 @@ void Window::syncOverlayVisibility() {
                            && crosshairAction_->isChecked() && hudShortcutPanel_->isHidden() && !deadShown);
 }
 
+static int fittedCardHeight(QWidget *card, int width, int minimum) {
+    if (!card) return minimum;
+    auto *layout = card->layout();
+    layout->invalidate();
+    layout->activate();
+    const int content = layout->hasHeightForWidth() ? layout->totalHeightForWidth(width) : layout->totalSizeHint().height();
+    return qMax(minimum, content);
+}
+
 void Window::layoutCombatHud(const QRectF &content) {
     if (!combat_ || content.width() <= 0 || content.height() <= 0) return;
     lastHudContent_ = content;
@@ -442,6 +451,33 @@ void Window::layoutCombatHud(const QRectF &content) {
     const int H = qRound(content.height());
     hudScale_ = qBound(0.65, qMin(W / 1920.0, H / 1080.0), 1.30);
     const auto sc = [this](int px) { return qMax(1, qRound(px * hudScale_)); };
+
+    // 字体和条高有下限，不随窗口等比缩小；先应用它们，再按实际内容计算卡片高度
+    for (const auto &entry : hudFonts_) {
+        int px = 13;
+        if (entry.second >= 24) {
+            px = qRound(entry.second * qMax(0.78, hudScale_));
+        } else if (entry.second >= 16) {
+            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), 22);
+        } else {
+            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), 15);
+        }
+        QFont font = entry.first->font();
+        font.setPixelSize(px);
+        entry.first->setFont(font);
+        entry.first->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;")
+                                       .arg(entry.first->property("hudColor").toString())
+                                       .arg(px));
+    }
+    if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
+    if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
+    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(10, sc(12)));
+    if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
+    if (hudSelfBufferBar_) hudSelfBufferBar_->setFixedHeight(qMax(4, sc(6)));
+    if (hudModuleStrip_) {
+        hudModuleStrip_->setFixedHeight(qMax(36, sc(42)));
+        hudModuleStrip_->setScale(hudScale_);
+    }
 
     if (vignette_) vignette_->setGeometry(0, 0, W, H);
 
@@ -503,19 +539,15 @@ void Window::layoutCombatHud(const QRectF &content) {
 
     // 左下角：本机战备微仪表盘
     const int selfW = qMax(326, sc(395));
-    const int selfH = qMax(136, sc(160));
+    const int selfH = fittedCardHeight(hudSelfCard_, selfW, qMax(136, sc(160)));
     if (hudSelfCard_) hudSelfCard_->setGeometry(margin, H - margin - selfH, selfW, selfH);
-    if (hudModuleStrip_) {
-        hudModuleStrip_->setFixedHeight(qMax(36, sc(42)));
-        hudModuleStrip_->setScale(hudScale_);
-    }
 
     // 左右侧栏延伸模块（紧凑贴合内容高度；无激活 Buff 时隐藏左侧增益卡，释放视野）
     const int sideTopY = squadY + squadH + gap;
     const bool showLeftExtra = !focusMode_ && H >= 700 && W >= 1100;
-    const int econH = qMax(124, sc(146));
+    const int econH = fittedCardHeight(hudEconPanel_, squadW, qMax(124, sc(146)));
     const int teleY = sideTopY + econH + gap;
-    const int teleH = qMax(58, sc(34 + qMax(1, hudBuffRows_) * 24));
+    const int teleH = fittedCardHeight(hudTelemetryPanel_, squadW, qMax(58, sc(34 + qMax(1, hudBuffRows_) * 24)));
     if (hudEconPanel_) {
         hudEconPanel_->setVisible(showLeftExtra);
         hudEconPanel_->setGeometry(margin, sideTopY, squadW, econH);
@@ -525,7 +557,7 @@ void Window::layoutCombatHud(const QRectF &content) {
         hudTelemetryPanel_->setVisible(showBuff);
         hudTelemetryPanel_->setGeometry(margin, teleY, squadW, teleH);
     }
-    const int mechH = qMax(74, sc(36 + qMax(2, hudMechRows_) * 24));
+    const int mechH = fittedCardHeight(hudMechPanel_, squadW, qMax(74, sc(36 + qMax(2, hudMechRows_) * 24)));
     hudMechPanel_->setGeometry(W - margin - squadW, sideTopY, squadW, mechH);
     const int helpW = qMax(336, sc(410));
     hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
@@ -592,27 +624,6 @@ void Window::layoutCombatHud(const QRectF &content) {
         crosshair_->setGeometry((W - ch) / 2, (H - ch) / 2, ch, ch);
     }
 
-    for (const auto &entry : hudFonts_) {
-        int px = 13;
-        if (entry.second >= 24) {
-            px = qRound(entry.second * qMax(0.78, hudScale_));
-        } else if (entry.second >= 16) {
-            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), 22);
-        } else {
-            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), 15);
-        }
-        QFont font = entry.first->font();
-        font.setPixelSize(px);
-        entry.first->setFont(font);
-        entry.first->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;")
-                                       .arg(entry.first->property("hudColor").toString())
-                                       .arg(px));
-    }
     for (auto *card : hudCards_)
         card->setRadius(qMax(10.0, 14.0 * hudScale_));
-    if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
-    if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
-    if (hudSelfBar_) hudSelfBar_->setFixedHeight(qMax(10, sc(12)));
-    if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
-    if (hudSelfBufferBar_) hudSelfBufferBar_->setFixedHeight(qMax(4, sc(6)));
 }
