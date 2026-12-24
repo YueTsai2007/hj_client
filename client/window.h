@@ -29,6 +29,7 @@ class DeathOverlay;
 class EventAlertOverlay;
 class FloatingPanel;
 class Crosshair;
+class AimReadout;
 class GlassCanvas;
 class LogoBadge;
 class QTimer;
@@ -78,6 +79,7 @@ private:
     bool canMoveModule(QWidget *source, QWidget *target) const;
     void addEvent(const QString &text, bool topBanner = false, const QString &bannerTag = QString(), const QColor &bannerAccent = QColor());
     static QString formatRobotId(uint32_t robotId, int ownSide);
+    static QString zoneName(bool blueZone, const QString &zone, int ownSide);
     static QString formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent);
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
     void updateVideo();
@@ -172,6 +174,8 @@ private:
     // ---- 作战视图 v4（全屏图传 + 悍匠左上角徽标 + 半透明悬浮消息流 + 右下角小地图）----
     CombatView *combat_ = nullptr;
     Crosshair *crosshair_ = nullptr;
+    AimReadout *aimReadout_ = nullptr;
+    QWidget *hudAmmoHeatRow_ = nullptr;
     QAction *crosshairAction_ = nullptr;
     QStackedWidget *mainStack_ = nullptr;
     QWidget *dataPage_ = nullptr;

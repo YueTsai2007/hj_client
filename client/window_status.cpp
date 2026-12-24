@@ -2,6 +2,7 @@
 #include "map.h"
 #include "combat_view.h"
 #include "topics.h"
+#include "ui_theme.h"
 #include <QTimer>
 #include "window_helpers.h"
 #include <QFrame>
@@ -62,7 +63,7 @@ void updateRobotCard(QWidget *row, const QString &color, const QString &status, 
     row->setToolTip(status);
     health->setAccessibleDescription(status);
     if (name) name->setStyleSheet(dead ? QStringLiteral("color:#6c7b8a;") : QString());
-    health->setStyleSheet(dead ? QStringLiteral("color:#ff7a86;") : QString());
+    health->setStyleSheet(dead ? QStringLiteral("color:#8d99a8;") : QString());
     auto *bar = row->findChild<QProgressBar *>();
     const QString style = QStringLiteral(
         "QProgressBar {background:rgba(255,255,255,26);border:0;border-radius:3px;}"
@@ -253,10 +254,11 @@ void Window::updateAlert() {
     QStringList hudLines;
     if (!connected_) hudLines << QStringLiteral("通信未连接");
     if (!health_.empty() && health_.size() != 8) hudLines << QStringLiteral("机器人血量数据长度异常");
-    if (!mechanismBanner_.isEmpty()) hudLines << mechanismBanner_;
+    // 机制卡可见时不再重复；窗口太小放不下机制卡时在此兜底
+    if (!mechanismBanner_.isEmpty() && hudMechPanel_ && hudMechPanel_->isHidden()) hudLines << mechanismBanner_;
     if (hudFeed_)
         hudFeed_->setMechanismBanner(hudLines.join(QStringLiteral("  ·  ")),
-                                     connected_ ? QColor("#e8a33d") : QColor("#ff5a67"));
+                                     connected_ ? QColor("#e8a33d") : ui_theme::kWarn);
 }
 
 void Window::refreshSummary() {
@@ -309,28 +311,28 @@ void Window::refreshSummary() {
         const auto diff = [](const std::optional<qint64> &a, const std::optional<qint64> &b) {
             if (!a || !b) return QStringLiteral("--");
             const qint64 d = *a - *b;
-            const QString color = d >= 0 ? QStringLiteral("#7fe0a8") : QStringLiteral("#ff8a93");
+            const QString color = d >= 0 ? QStringLiteral("#7fe0a8") : QStringLiteral("#ffc971");
             return QStringLiteral("<span style='color:%1'>%2%3</span>").arg(color,
                 d >= 0 ? QStringLiteral("+") : QString(), QString::number(d));
         };
-        // 参考 ClearWei：按“战局 / 资源”分组，用色条区分维度，数值加粗放大
-        const auto row = [&valueText](const QString &accent, const QString &name, const std::optional<qint64> &value, const QString &diffHtml) {
+        // 用色条区分维度，数值加粗放大；不设分组标题，默认尺寸下四行无需滚动，面板更高时放大字号
+        const qreal fontScale = qBound(1.0, analysis_->parentWidget()->height() / 150.0, 1.7);
+        const auto row = [&valueText, fontScale](const QString &accent, const QString &name, const std::optional<qint64> &value, const QString &diffHtml) {
             return QStringLiteral(
                 "<tr>"
-                "<td style='color:%1;font-size:16px'>▍</td>"
-                "<td style='color:#c7d2de;font-size:13px'>%2</td>"
-                "<td align='right' style='color:#eaf1f7;font-size:19px;font-weight:700'>%3</td>"
-                "<td align='right' style='font-size:14px;font-weight:700'>%4</td>"
-                "</tr>").arg(accent, name, valueText(value), diffHtml);
+                "<td style='color:%1;font-size:%5px'>▍</td>"
+                "<td style='color:#c7d2de;font-size:%6px'>%2</td>"
+                "<td align='right' style='color:#eaf1f7;font-size:%7px;font-weight:700'>%3</td>"
+                "<td align='right' style='font-size:%8px;font-weight:700'>%4</td>"
+                "</tr>").arg(accent, name, valueText(value), diffHtml)
+                .arg(qRound(16 * fontScale)).arg(qRound(13 * fontScale)).arg(qRound(19 * fontScale)).arg(qRound(14 * fontScale));
         };
         QString html = QStringLiteral(
-            "<table width='100%' cellspacing='3'>"
-            "<tr><td colspan='4' style='color:#8da0b3;font-size:11px;letter-spacing:2px'>战 局</td></tr>");
+            "<table width='100%' cellspacing='1'>");
         html += row(QStringLiteral("#e8a33d"), QStringLiteral("控制度"), cpAlly, diff(cpAlly, cpEnemy));
-        html += row(QStringLiteral("#ff5a67"), QStringLiteral("总伤害"), dmgAlly, diff(dmgAlly, dmgEnemy));
+        html += row(QStringLiteral("#ffc971"), QStringLiteral("总伤害"), dmgAlly, diff(dmgAlly, dmgEnemy));
         html += row(QStringLiteral("#7fe0a8"), QStringLiteral("总血量"), hpAlly, diff(hpAlly, hpEnemy));
-        html += QStringLiteral("<tr><td colspan='4' style='color:#8da0b3;font-size:11px;letter-spacing:2px'>资 源</td></tr>");
-        html += row(QStringLiteral("#3ea8ff"), QStringLiteral("剩余经济"), gold, QString());
+        html += row(QStringLiteral("#3ce8ff"), QStringLiteral("剩余经济"), gold, QString());
         html += QStringLiteral("</table>");
         analysis_->setText(html);
     }
@@ -353,11 +355,16 @@ void Window::refreshSummary() {
             if (modValid && value.isDouble()) {
                 const int st = value.toInt() == 1 ? 1 : 0;
                 states[i] = st;
-                color = st == 1 ? QStringLiteral("#5ce6a0") : QStringLiteral("#ff4655");
+                color = st == 1 ? QStringLiteral("#5ce6a0") : ui_theme::kWarn.name();
             }
+            if (moduleDots_[i]) moduleDots_[i]->setText(states[i] == 0 ? QStringLiteral("▲") : QStringLiteral("●"));
             if (moduleDots_[i]) moduleDots_[i]->setStyleSheet(QStringLiteral("color:%1;font-size:12px;").arg(color));
         }
-        if (hudModuleStrip_) hudModuleStrip_->setStates(states);
+        if (hudModuleStrip_) {
+            const int rows = hudModuleStrip_->rowCount();
+            hudModuleStrip_->setStates(states);
+            if (hudModuleStrip_->rowCount() != rows && !lastHudContent_.isEmpty()) layoutCombatHud(lastHudContent_);
+        }
         // 模块离线/恢复仅记录在底部消息流与事件日志，不弹出顶部关键事件横幅
         if (modValid) {
             for (size_t i = 0; i < states.size(); ++i) {
@@ -376,14 +383,14 @@ void Window::refreshSummary() {
         const auto mechanism = messageFields("GlobalSpecialMechanism");
         const auto ids = mechanism.value(QStringLiteral("mechanismId")).toArray();
         const auto times = mechanism.value(QStringLiteral("mechanismTimeSec")).toArray();
-        const auto nameOf = [](int id) -> QString {
+        const auto nameOf = [this](int id) -> QString {
             switch (id) {
             case 1: return QStringLiteral("己方堡垒被激活");
-            case 2: return QStringLiteral("对方堡垒被激活");
-            case 3: return QStringLiteral("R 前哨阵地激活");
-            case 4: return QStringLiteral("B 前哨阵地激活");
-            case 5: return QStringLiteral("R 基地阵地激活");
-            case 6: return QStringLiteral("B 基地阵地激活");
+            case 2: return QStringLiteral("敌方堡垒被激活");
+            case 3: return zoneName(false, QStringLiteral("前哨阵地"), ownSide_);
+            case 4: return zoneName(true, QStringLiteral("前哨阵地"), ownSide_);
+            case 5: return zoneName(false, QStringLiteral("基地阵地"), ownSide_);
+            case 6: return zoneName(true, QStringLiteral("基地阵地"), ownSide_);
             default: return QString();
             }
         };
@@ -398,7 +405,7 @@ void Window::refreshSummary() {
                 // 3–6：符号表示推进方向（<0 对方推进，>0 己方推进，0 无变化）
                 if (signedSeconds == 0) detail = QStringLiteral("无变化");
                 else detail = QStringLiteral("%1 %2s")
-                                  .arg(signedSeconds > 0 ? QStringLiteral("己方推进") : QStringLiteral("对方推进"))
+                                  .arg(signedSeconds > 0 ? QStringLiteral("己方推进") : QStringLiteral("敌方推进"))
                                   .arg(qAbs(signedSeconds));
             } else {
                 if (signedSeconds <= 0) continue;

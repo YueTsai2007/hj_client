@@ -53,6 +53,23 @@ private:
     qreal hpRatio_ = -1.0;
 };
 
+// 准星两侧读数：左热量、右弹量；热量接近上限时变橙并显示警告图标。
+class AimReadout : public QWidget {
+public:
+    explicit AimReadout(QWidget *parent = nullptr);
+    void setData(const QString &ammo, const QString &heat, const QString &maxHeat, qreal heatRatio);
+    void setMetrics(qreal scale, int innerRadius);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    QString ammo_{"--"}, heat_{"--"}, maxHeat_{"--"};
+    qreal heatRatio_ = -1.0;
+    qreal scale_ = 1.0;
+    int innerRadius_ = 60;
+};
+
 // 液态玻璃圆角战术卡片（HUD 容器）：实时折射模糊 + 曲面反光 + 双层菲涅尔描边。
 class HudCard : public QWidget {
 public:
@@ -182,8 +199,9 @@ private:
 class ModuleStrip : public QWidget {
 public:
     explicit ModuleStrip(QWidget *parent = nullptr);
-    // status: -1=无数据, 0=异常(红闪), 1=正常(绿)
+    // status: -1=无数据, 0=异常(橙闪), 1=正常(绿)；只展开异常项，其余合并为一格
     void setStates(const std::array<int, 11> &states);
+    int rowCount() const;
     void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
 
 protected:
@@ -244,6 +262,8 @@ public:
     explicit EventAlertOverlay(QWidget *parent = nullptr);
     void pushAlert(const QString &tag, const QString &message, const QColor &accent, int durationMs = 4500);
     void clear();
+    // 提示从顶部消失时回调，用于转入底部历史
+    void setDismissedHandler(std::function<void(const QString &, const QString &, const QColor &)> handler) { dismissed_ = std::move(handler); }
     void setBackdropSource(VideoView *source) { backdropSource_ = source; }
     void setScale(qreal scale) { scale_ = qBound(0.65, scale, 1.4); update(); }
 
@@ -252,6 +272,7 @@ protected:
 
 private:
     struct AlertItem {
+        QString timeStr;
         QString tag;
         QString message;
         QColor accent;
@@ -259,6 +280,7 @@ private:
         int durationMs = 4500;
     };
     QVector<AlertItem> alerts_;
+    std::function<void(const QString &, const QString &, const QColor &)> dismissed_;
     QString lastSignature_;
     qint64 lastPushMs_ = 0;
     VideoView *backdropSource_ = nullptr;

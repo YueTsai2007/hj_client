@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QtMath>
+#include <algorithm>
 #include <cmath>
 
 CombatView::CombatView(QWidget *parent) : QWidget(parent) {
@@ -39,6 +40,22 @@ void CombatView::paintEvent(QPaintEvent *) {
     QPainter painter(this);
     painter.fillRect(rect(), ui_theme::kBgDeep);
 }
+
+namespace {
+void drawWarnIcon(QPainter &p, const QRectF &r, const QColor &fill) {
+    QPainterPath triangle;
+    triangle.moveTo(r.center().x(), r.top());
+    triangle.lineTo(r.right(), r.bottom());
+    triangle.lineTo(r.left(), r.bottom());
+    triangle.closeSubpath();
+    p.save();
+    p.fillPath(triangle, fill);
+    p.setPen(QPen(QColor(20, 12, 4), qMax(1.2, r.width() * 0.13), Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(r.center().x(), r.top() + r.height() * 0.38), QPointF(r.center().x(), r.top() + r.height() * 0.64));
+    p.drawPoint(QPointF(r.center().x(), r.top() + r.height() * 0.84));
+    p.restore();
+}
+} // namespace
 
 // ---------------- Crosshair ----------------
 
@@ -83,7 +100,7 @@ void Crosshair::paintEvent(QPaintEvent *) {
     painter.drawArc(arcRect, -45 * 16, 90 * 16);
 
     if (heatRatio_ >= 0.0) {
-        QColor heatColor = heatRatio_ > 0.78 ? ui_theme::kRed
+        QColor heatColor = heatRatio_ > 0.78 ? ui_theme::kWarn
                          : heatRatio_ > 0.50 ? ui_theme::kGoldLight
                                              : ui_theme::kCyan;
         heatColor.setAlpha(215);
@@ -92,7 +109,7 @@ void Crosshair::paintEvent(QPaintEvent *) {
     }
 
     if (hpRatio_ >= 0.0) {
-        QColor hpColor = hpRatio_ < 0.30 ? ui_theme::kRed : ui_theme::kGreen;
+        QColor hpColor = hpRatio_ < 0.30 ? ui_theme::kWarn : ui_theme::kGreen;
         hpColor.setAlpha(210);
         painter.setPen(QPen(hpColor, penW, Qt::SolidLine, Qt::FlatCap));
         painter.drawArc(arcRect, -45 * 16, qRound(90.0 * 16.0 * hpRatio_));
@@ -105,6 +122,68 @@ void Crosshair::paintEvent(QPaintEvent *) {
         painter.drawLine(QPointF(center.x() + std::cos(rad) * (arcR - 2.0), center.y() + std::sin(rad) * (arcR - 2.0)),
                          QPointF(center.x() + std::cos(rad) * (arcR + 3.8), center.y() + std::sin(rad) * (arcR + 3.8)));
     }
+}
+
+// ---------------- AimReadout ----------------
+
+AimReadout::AimReadout(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+}
+
+void AimReadout::setData(const QString &ammo, const QString &heat, const QString &maxHeat, qreal heatRatio) {
+    if (ammo_ == ammo && heat_ == heat && maxHeat_ == maxHeat && qFuzzyCompare(heatRatio_ + 2.0, heatRatio + 2.0)) return;
+    ammo_ = ammo;
+    heat_ = heat;
+    maxHeat_ = maxHeat;
+    heatRatio_ = heatRatio;
+    update();
+}
+
+void AimReadout::setMetrics(qreal scale, int innerRadius) {
+    scale_ = scale;
+    innerRadius_ = innerRadius;
+    update();
+}
+
+void AimReadout::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    QFont small = p.font();
+    small.setPixelSize(qMax(12, qRound(15.0 * scale_)));
+    small.setBold(true);
+    QFont big = small;
+    big.setPixelSize(qMax(20, qRound(28.0 * scale_)));
+    const QFontMetricsF smallFm(small), bigFm(big);
+    const qreal labelY = height() * 0.5 - 4.0 * scale_;
+    const qreal valueY = labelY + bigFm.ascent() * 0.95;
+
+    // 无底板，用深色描边保证亮画面上可读
+    const auto drawText = [&p](const QPointF &baseline, const QFont &font, const QString &text, const QColor &color) {
+        QPainterPath path;
+        path.addText(baseline, font, text);
+        p.strokePath(path, QPen(QColor(4, 9, 16, 215), 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.fillPath(path, color);
+    };
+
+    const bool hot = heatRatio_ > 0.78;
+    const QColor heatColor = hot ? ui_theme::kWarn : heatRatio_ > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
+    const qreal left = width() * 0.5 - innerRadius_;
+    const QString heatLabel = QStringLiteral("热量");
+    const qreal labelX = left - smallFm.horizontalAdvance(heatLabel);
+    drawText(QPointF(labelX, labelY), small, heatLabel, hot ? ui_theme::kWarn : ui_theme::kTextPrimary);
+    if (hot) {
+        const qreal icon = smallFm.ascent();
+        drawWarnIcon(p, QRectF(labelX - icon - 4.0, labelY - icon * 0.88, icon, icon), ui_theme::kWarn);
+    }
+    const QString limit = QStringLiteral("/%1").arg(maxHeat_);
+    const qreal limitX = left - smallFm.horizontalAdvance(limit);
+    drawText(QPointF(limitX, valueY), small, limit, ui_theme::kTextPrimary);
+    drawText(QPointF(limitX - 2.0 - bigFm.horizontalAdvance(heat_), valueY), big, heat_, heatColor);
+
+    const qreal right = width() * 0.5 + innerRadius_;
+    drawText(QPointF(right, labelY), small, QStringLiteral("弹量"), ui_theme::kTextPrimary);
+    drawText(QPointF(right, valueY), big, ammo_, ui_theme::kGoldLight);
 }
 
 // ---------------- HudCard (Liquid Glass) ----------------
@@ -808,48 +887,71 @@ void ModuleStrip::setStates(const std::array<int, 11> &states) {
     update();
 }
 
+int ModuleStrip::rowCount() const {
+    return std::count(states_.begin(), states_.end(), 0) > 4 ? 2 : 1;
+}
+
 void ModuleStrip::paintEvent(QPaintEvent *) {
     static const char *labels[11] = {"电源", "主控", "电容", "图传", "装甲", "RFID",
                                      "灯带", "小发", "大发", "UWB", "42mm"};
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
+    const int rows = rowCount();
     const qreal colGap = qMax(3.0, 4.0 * scale_);
-    const qreal rowGap = qMax(3.0, 4.0 * scale_);
-    const qreal rowH = (height() - rowGap - 1.0) * 0.5;
+    const qreal rowGap = colGap;
+    const qreal rowH = (height() - rowGap * (rows - 1) - 1.0) / rows;
 
     QFont f = p.font();
     f.setPixelSize(qMax(10, qRound(12.0 * scale_)));
     f.setBold(true);
     p.setFont(f);
 
-    auto drawRow = [&](int start, int count, qreal y) {
-        const qreal cellW = (width() - colGap * (count - 1)) / count;
-        for (int j = 0; j < count; ++j) {
-            const int idx = start + j;
-            const QRectF cell(j * (cellW + colGap), y, cellW, rowH);
-            const int st = states_[static_cast<size_t>(idx)];
-            QColor bg, border, txt;
-            if (st == 1) {
-                bg = QColor(92, 230, 160, 44);
-                border = QColor(92, 230, 160, 138);
-                txt = QColor(168, 248, 206, 230);
-            } else if (st == 0) {
-                bg = QColor(255, 70, 85, blinkOn_ ? 160 : 75);
-                border = QColor(255, 95, 110, 240);
-                txt = QColor(255, 242, 244, 255);
-            } else {
-                bg = QColor(255, 255, 255, 22);
-                border = QColor(185, 214, 242, 68);
-                txt = QColor(148, 168, 188, 195);
-            }
-            ui_theme::drawGlassPill(p, cell, 4.5, bg, border, true);
-            p.setPen(txt);
-            p.drawText(cell, Qt::AlignCenter, QString::fromUtf8(labels[idx]));
-        }
+    QVector<int> faults;
+    int normal = 0, unknown = 0;
+    for (int i = 0; i < static_cast<int>(states_.size()); ++i) {
+        const int st = states_[static_cast<size_t>(i)];
+        if (st == 0) faults.append(i);
+        else if (st == 1) ++normal;
+        else ++unknown;
+    }
+
+    QString summary;
+    if (normal > 0 && unknown > 0) summary = QStringLiteral("%1 正常 · %2 无数据").arg(normal).arg(unknown);
+    else if (normal > 0) summary = faults.isEmpty() ? QStringLiteral("自检正常") : QStringLiteral("其余 %1 项正常").arg(normal);
+    else if (unknown > 0) summary = faults.isEmpty() ? QStringLiteral("自检 --") : QStringLiteral("%1 项无数据").arg(unknown);
+
+    const auto drawFault = [&](const QRectF &cell, const QString &text) {
+        ui_theme::drawGlassPill(p, cell, 4.5, QColor(255, 138, 31, blinkOn_ ? 120 : 55), QColor(255, 160, 70, 240), true);
+        const qreal icon = p.fontMetrics().ascent() * 0.85;
+        const qreal content = icon + 3.0 + p.fontMetrics().horizontalAdvance(text);
+        const qreal x = cell.center().x() - content * 0.5;
+        drawWarnIcon(p, QRectF(x, cell.center().y() - icon * 0.5, icon, icon), QColor("#ffd0a0"));
+        p.setPen(QColor(255, 246, 236));
+        p.drawText(QRectF(x + icon + 3.0, cell.top(), cell.right() - x - icon - 3.0, cell.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
     };
-    drawRow(0, 6, 0.5);
-    drawRow(6, 5, 0.5 + rowH + rowGap);
+    const auto drawRow = [&](int start, int count, bool withSummary, qreal y) {
+        constexpr qreal summaryWeight = 1.8;
+        const int cells = count + (withSummary ? 1 : 0);
+        if (cells == 0) return;
+        const qreal unit = (width() - colGap * (cells - 1)) / (count + (withSummary ? summaryWeight : 0.0));
+        qreal x = 0.0;
+        for (int i = start; i < start + count; ++i) {
+            drawFault(QRectF(x, y, unit, rowH), QString::fromUtf8(labels[faults[i]]));
+            x += unit + colGap;
+        }
+        if (!withSummary) return;
+        const bool ok = unknown == 0;
+        const QRectF cell(x, y, width() - x, rowH);
+        ui_theme::drawGlassPill(p, cell, 4.5,
+                                ok ? QColor(92, 230, 160, 44) : QColor(255, 255, 255, 22),
+                                ok ? QColor(92, 230, 160, 138) : QColor(185, 214, 242, 68), true);
+        p.setPen(ok ? QColor(168, 248, 206, 230) : QColor(178, 196, 214, 220));
+        p.drawText(cell, Qt::AlignCenter, summary);
+    };
+    const int firstRow = rows == 1 ? faults.size() : (faults.size() + 1) / 2;
+    drawRow(0, firstRow, rows == 1 && !summary.isEmpty(), 0.5);
+    if (rows == 2) drawRow(firstRow, faults.size() - firstRow, !summary.isEmpty(), 0.5 + rowH + rowGap);
 }
 
 // ---------------- DeathOverlay (Translucent Liquid Glass Card) ----------------
@@ -1031,7 +1133,8 @@ EventAlertOverlay::EventAlertOverlay(QWidget *parent) : QWidget(parent) {
         bool changed = false;
         for (int i = alerts_.size() - 1; i >= 0; --i) {
             if (now >= alerts_[i].expiresAt) {
-                alerts_.removeAt(i);
+                const AlertItem expired = alerts_.takeAt(i);
+                if (dismissed_) dismissed_(expired.timeStr, expired.message, expired.accent);
                 changed = true;
             }
         }
@@ -1055,13 +1158,17 @@ void EventAlertOverlay::pushAlert(const QString &tag, const QString &message, co
     lastPushMs_ = now;
 
     AlertItem item;
+    item.timeStr = QDateTime::currentDateTime().toString("HH:mm:ss");
     item.tag = tag;
     item.message = message;
     item.accent = accent;
     item.durationMs = qMax(1500, durationMs);
     item.expiresAt = now + item.durationMs;
     alerts_.prepend(item);
-    while (alerts_.size() > 2) alerts_.removeLast();
+    while (alerts_.size() > 2) {
+        const AlertItem displaced = alerts_.takeLast();
+        if (dismissed_) dismissed_(displaced.timeStr, displaced.message, displaced.accent);
+    }
 
     show();
     raise();

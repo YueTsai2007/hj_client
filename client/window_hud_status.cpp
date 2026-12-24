@@ -255,14 +255,14 @@ void Window::updateCombatHud() {
             hpRatio = static_cast<qreal>(hpValue) / maxHp;
             const bool deadHp = (hpValue == 0);
             const bool lowHp = !deadHp && hpRatio <= 0.30;
-            const QColor barAccent = deadHp ? ui_theme::kRed : lowHp ? ui_theme::kGoldLight : allyColor;
+            const QColor barAccent = deadHp ? ui_theme::kWarn : lowHp ? ui_theme::kGoldLight : allyColor;
             hudSelfBar_->setAccent(barAccent);
             hudSelfBar_->setRatio(hpRatio);
             if (hudSelfHpCard_) hudSelfHpCard_->setAccent(barAccent);
-            setHudLabelColor(hudSelfHp_, deadHp ? QColor("#ff6b77") : lowHp ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
+            setHudLabelColor(hudSelfHp_, deadHp ? ui_theme::kWarn : lowHp ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
             if (hudSelfHpPct_) {
                 hudSelfHpPct_->setText(deadHp ? QStringLiteral("已阵亡") : QStringLiteral("%1%").arg(qRound(hpRatio * 100.0)));
-                setHudLabelColor(hudSelfHpPct_, deadHp ? QColor("#ff6b77") : lowHp ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
+                setHudLabelColor(hudSelfHpPct_, deadHp ? ui_theme::kWarn : lowHp ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
             }
             if (lowHp && !lowHpAlerted_) {
                 lowHpAlerted_ = true;
@@ -358,7 +358,7 @@ void Window::updateCombatHud() {
             "<span style='color:#c6d5e3;font-size:%2px'> 发</span>")
             .arg(ammo).arg(px(12)).arg(px(19)));
     }
-    const QColor heatCol = heatRatio > 0.78 ? ui_theme::kRed : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
+    const QColor heatCol = heatRatio > 0.78 ? ui_theme::kWarn : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
     if (hudSelfHeatLbl_) {
         hudSelfHeatLbl_->setText(QStringLiteral(
             "<span style='color:#c6d5e3;font-size:%4px'>热量 </span>"
@@ -385,7 +385,7 @@ void Window::updateCombatHud() {
         ? (bufVal.toDouble() / maxBuf)
         : -1.0;
     const QColor bufCol = bufRatio < 0.0 ? ui_theme::kTextPrimary
-        : bufRatio <= 0.25 ? ui_theme::kRed : bufRatio <= 0.55 ? ui_theme::kGoldLight : ui_theme::kGreen;
+        : bufRatio <= 0.25 ? ui_theme::kWarn : bufRatio <= 0.55 ? ui_theme::kGoldLight : ui_theme::kGreen;
     if (hudSelfBufferLbl_) {
         const QString curBufStr = bufVal.isDouble() ? QString::number(bufVal.toInt()) : QStringLiteral("--");
         const QString maxBufStr = maxBuf > 0 ? QString::number(maxBuf) : QStringLiteral("--");
@@ -437,7 +437,7 @@ void Window::updateCombatHud() {
         QColor stColor = ui_theme::kTextSecondary;
         if (pending.isBool() && pending.toBool()) {
             status = QStringLiteral("等待复活");
-            stColor = ui_theme::kRed;
+            stColor = ui_theme::kWarn;
         } else if (ooc.isBool()) {
             if (ooc.toBool()) {
                 status = QStringLiteral("脱战回血");
@@ -452,6 +452,7 @@ void Window::updateCombatHud() {
         setHudLabelColor(hudSelfBuffLbl_, stColor);
     }
     if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
+    if (aimReadout_) aimReadout_->setData(ammo, heatStr, maxHeatStr, heatRatio);
 
     // §2.2.4 血量覆盖双方，弹量仅属于己方。
     const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();
@@ -571,7 +572,7 @@ void Window::updateCombatHud() {
                 "<span style='color:#8ea3b8;font-size:%7px'> : %2</span> &nbsp;"
                 "<b style='color:%3;font-size:%6px'>(%4%5)</b>")
                 .arg(ours).arg(theirs)
-                .arg(delta >= 0 ? "#5ce6a0" : "#ff7284", delta > 0 ? "+" : "")
+                .arg(delta >= 0 ? "#5ce6a0" : "#ffc971", delta > 0 ? "+" : "")
                 .arg(delta).arg(px(15)).arg(px(13));
         };
         hudComparisons_[0]->setText(comparison(cpKnown, cpA, cpE));
@@ -608,7 +609,7 @@ void Window::updateCombatHud() {
             const auto &b = kv.second;
             const qint64 elapsedSec = qMax<qint64>(0, (now - b.tick) / 1000);
             const int remSec = qMax(0, b.leftSec - static_cast<int>(elapsedSec));
-            const QString col = b.type == 4 ? QStringLiteral("#ff6b77") : QStringLiteral("#5ce6a0");
+            const QString col = b.type == 4 ? ui_theme::kWarn.name() : QStringLiteral("#5ce6a0");
             html += QStringLiteral(
                 "<tr><td style='color:#c6d5e3;font-size:%5px'>%1</td>"
                 "<td align='right'><b style='color:%2;font-size:%6px'>Lv.%3 · %4s</b></td></tr>")
@@ -629,14 +630,14 @@ void Window::updateCombatHud() {
         const auto mech = freshFields("GlobalSpecialMechanism");
         const auto ids = mech.value(QStringLiteral("mechanismId")).toArray();
         const auto times = mech.value(QStringLiteral("mechanismTimeSec")).toArray();
-        auto nameOf = [](int id) -> QString {
+        auto nameOf = [this](int id) -> QString {
             switch (id) {
             case 1: return QStringLiteral("己方堡垒激活");
             case 2: return QStringLiteral("敌方堡垒激活");
-            case 3: return QStringLiteral("R 前哨阵地");
-            case 4: return QStringLiteral("B 前哨阵地");
-            case 5: return QStringLiteral("R 基地阵地");
-            case 6: return QStringLiteral("B 基地阵地");
+            case 3: return zoneName(false, QStringLiteral("前哨阵地"), ownSide_);
+            case 4: return zoneName(true, QStringLiteral("前哨阵地"), ownSide_);
+            case 5: return zoneName(false, QStringLiteral("基地阵地"), ownSide_);
+            case 6: return zoneName(true, QStringLiteral("基地阵地"), ownSide_);
             default: return QString();
             }
         };
@@ -649,8 +650,8 @@ void Window::updateCombatHud() {
             if (nm.isEmpty()) continue;
             QString val;
             if (id >= 3) {
-                const QString col = sec > 0 ? QStringLiteral("#5ce6a0") : sec < 0 ? QStringLiteral("#ff6b77") : QStringLiteral("#c6d5e3");
-                const QString dir = sec > 0 ? QStringLiteral("己方推进") : sec < 0 ? QStringLiteral("对方推进") : QStringLiteral("僵持");
+                const QString col = sec > 0 ? allyColor.name() : sec < 0 ? enemyColor.name() : QStringLiteral("#c6d5e3");
+                const QString dir = sec > 0 ? QStringLiteral("己方推进") : sec < 0 ? QStringLiteral("敌方推进") : QStringLiteral("僵持");
                 val = QStringLiteral("<b style='color:%1;font-size:%4px'>%2 %3s</b>").arg(col, dir).arg(qAbs(sec)).arg(px(15));
             } else {
                 val = QStringLiteral("<b style='color:#ffc971;font-size:%2px'>%1s</b>").arg(sec).arg(px(15));
@@ -692,7 +693,7 @@ void Window::updateCombatHud() {
                 if (st == 2) { desc = QStringLiteral("能量机关进入可激活状态"); col = ui_theme::kGoldLight; }
                 else if (st == 3) { desc = QStringLiteral("能量机关已激活生效"); col = ui_theme::kGreen; }
                 else { desc = QStringLiteral("能量机关恢复待机"); col = ui_theme::kCyan; }
-                addEvent(desc, true, QStringLiteral("机关"), col);
+                addEvent(desc, st == 2 || st == 3, QStringLiteral("机关"), col);
             }
             lastRuneStatus_ = st;
         }
@@ -704,7 +705,7 @@ void Window::updateCombatHud() {
                 const QString msg = open == 1
                     ? QStringLiteral("飞镖发射闸门开启 · 当前目标 %1").arg(target)
                     : QStringLiteral("飞镖发射闸门已关闭");
-                addEvent(msg, true, QStringLiteral("飞镖"), open == 1 ? ui_theme::kGoldLight : ui_theme::kCyan);
+                addEvent(msg, open == 1, QStringLiteral("飞镖"), open == 1 ? ui_theme::kGoldLight : ui_theme::kCyan);
             }
             lastDartOpen_ = open;
         }

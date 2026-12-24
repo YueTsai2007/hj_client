@@ -24,6 +24,7 @@ inline const QColor kGlassHighlight(255, 255, 255, 42);
 
 inline const QColor kGold("#e8a33d");        // 悍匠锻造琥珀金（源自 Logo 主色）
 inline const QColor kGoldLight("#ffc971");   // 高亮金
+inline const QColor kWarn("#ff8a1f");         // 故障 / 危险橙，红蓝只表示阵营
 inline const QColor kGoldDim(232, 163, 61, 110);
 
 inline const QColor kRed("#ff4655");         // 现代电竞红

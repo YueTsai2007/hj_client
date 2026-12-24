@@ -243,6 +243,11 @@ void Window::buildCombatView() {
     selfHeader->addStretch();
     selfHeader->addWidget(hudSelfBuffLbl_);
 
+    // 准星读数显示时此行隐藏；切到地图或没有图传时在此显示
+    hudAmmoHeatRow_ = new QWidget(hudSelfCard_);
+    auto *ammoHeatLayout = new QVBoxLayout(hudAmmoHeatRow_);
+    ammoHeatLayout->setContentsMargins(0, 0, 0, 0);
+    ammoHeatLayout->setSpacing(5);
     auto *ammoHeatHead = new QHBoxLayout;
     ammoHeatHead->setSpacing(8);
     hudSelfAmmoLbl_ = hudLabel(QStringLiteral("弹量 --"), 16, ui_theme::kGoldLight, hudSelfCard_, true);
@@ -268,13 +273,14 @@ void Window::buildCombatView() {
     hudSelfBufferBar_->setFixedHeight(5);
 
     selfOuter->addLayout(selfHeader);
-    selfOuter->addLayout(ammoHeatHead);
-    selfOuter->addWidget(hudSelfHeatBar_);
+    ammoHeatLayout->addLayout(ammoHeatHead);
+    ammoHeatLayout->addWidget(hudSelfHeatBar_);
+    selfOuter->addWidget(hudAmmoHeatRow_);
     selfOuter->addWidget(hudSelfBufferLbl_);
     selfOuter->addWidget(hudSelfBufferBar_);
 
     hudModuleStrip_ = new ModuleStrip(hudSelfCard_);
-    hudModuleStrip_->setFixedHeight(36);
+    hudModuleStrip_->setFixedHeight(18);
     selfOuter->addWidget(hudModuleStrip_);
 
     // 5.5 中下方贴底边：独立本机显眼血量横条
@@ -420,8 +426,12 @@ void Window::buildCombatView() {
 
     // 8. 中心动态战术准星 + 关键事件顶部提示 + 阵亡复活半透明浮层
     crosshair_ = new Crosshair(hud);
+    aimReadout_ = new AimReadout(hud);
     eventAlert_ = new EventAlertOverlay(hud);
     eventAlert_->setBackdropSource(combatVideo_);
+    eventAlert_->setDismissedHandler([this](const QString &time, const QString &text, const QColor &accent) {
+        if (hudFeed_) hudFeed_->pushMessage(time, text, accent);
+    });
     deathOverlay_ = new DeathOverlay(hud);
     deathOverlay_->setBackdropSource(combatVideo_);
     syncOverlayVisibility();
@@ -434,6 +444,12 @@ void Window::syncOverlayVisibility() {
     const bool deadShown = deathOverlay_ && deathOverlay_->isVisible();
     crosshair_->setVisible(combatVideo_->hasFrame() && combat_->stack()->currentIndex() == 0
                            && crosshairAction_->isChecked() && hudShortcutPanel_->isHidden() && !deadShown);
+    const bool videoShown = combatVideo_->hasFrame() && combat_->stack()->currentIndex() == 0;
+    aimReadout_->setVisible(videoShown && hudShortcutPanel_->isHidden() && !deadShown);
+    if (hudAmmoHeatRow_->isHidden() != videoShown) {
+        hudAmmoHeatRow_->setVisible(!videoShown);
+        if (!lastHudContent_.isEmpty()) layoutCombatHud(lastHudContent_);
+    }
 }
 
 static int fittedCardHeight(QWidget *card, int width, int minimum) {
@@ -453,15 +469,16 @@ void Window::layoutCombatHud(const QRectF &content) {
     hudScale_ = qBound(0.65, qMin(W / 1920.0, H / 1080.0), 1.30);
     const auto sc = [this](int px) { return qMax(1, qRound(px * hudScale_)); };
 
-    // 字体和条高有下限，不随窗口等比缩小；先应用它们，再按实际内容计算卡片高度
+    // 字体和条高有下限，不随窗口等比缩小；大屏上限随缩放放宽；先应用它们，再按实际内容计算卡片高度
+    const qreal largeScale = qMax(1.0, hudScale_);
     for (const auto &entry : hudFonts_) {
         int px = 13;
         if (entry.second >= 24) {
             px = qRound(entry.second * qMax(0.78, hudScale_));
         } else if (entry.second >= 16) {
-            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), 22);
+            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), qRound(22 * largeScale));
         } else {
-            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), 15);
+            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), qRound(15 * largeScale));
         }
         QFont font = entry.first->font();
         font.setPixelSize(px);
@@ -476,7 +493,7 @@ void Window::layoutCombatHud(const QRectF &content) {
     if (hudSelfHeatBar_) hudSelfHeatBar_->setFixedHeight(qMax(4, sc(6)));
     if (hudSelfBufferBar_) hudSelfBufferBar_->setFixedHeight(qMax(4, sc(6)));
     if (hudModuleStrip_) {
-        hudModuleStrip_->setFixedHeight(qMax(36, sc(42)));
+        hudModuleStrip_->setFixedHeight(hudModuleStrip_->rowCount() == 2 ? qMax(36, sc(42)) : qMax(18, sc(20)));
         hudModuleStrip_->setScale(hudScale_);
     }
 
@@ -540,7 +557,7 @@ void Window::layoutCombatHud(const QRectF &content) {
 
     // 左下角：本机战备微仪表盘
     const int selfW = qMax(326, sc(395));
-    const int selfH = fittedCardHeight(hudSelfCard_, selfW, qMax(136, sc(160)));
+    const int selfH = fittedCardHeight(hudSelfCard_, selfW, qMax(76, sc(90)));
     if (hudSelfCard_) hudSelfCard_->setGeometry(margin, H - margin - selfH, selfW, selfH);
 
     // 左右侧栏延伸模块（紧凑贴合内容高度；无激活 Buff 时隐藏左侧增益卡，释放视野）
@@ -634,6 +651,10 @@ void Window::layoutCombatHud(const QRectF &content) {
     if (crosshair_) {
         const int ch = sc(156);
         crosshair_->setGeometry((W - ch) / 2, (H - ch) / 2, ch, ch);
+        const int readoutW = qMin(W - 2 * (squadW + margin + gap), ch + 2 * qMax(96, sc(130)));
+        const int readoutH = qMax(64, sc(84));
+        aimReadout_->setGeometry((W - readoutW) / 2, (H - readoutH) / 2, readoutW, readoutH);
+        aimReadout_->setMetrics(hudScale_, qRound(ch * 0.36) + sc(12));
     }
 
     for (auto *card : hudCards_)
