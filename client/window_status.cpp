@@ -357,7 +357,7 @@ void Window::refreshSummary() {
                 states[i] = st;
                 color = st == 1 ? QStringLiteral("#5ce6a0") : ui_theme::kWarn.name();
             }
-            if (moduleDots_[i]) moduleDots_[i]->setText(states[i] == 0 ? QStringLiteral("▲") : QStringLiteral("●"));
+            if (moduleDots_[i]) moduleDots_[i]->setText((states[i] == 0 ? QStringLiteral("▲") : QStringLiteral("●")) + moduleDots_[i]->text().mid(1));
             if (moduleDots_[i]) moduleDots_[i]->setStyleSheet(QStringLiteral("color:%1;font-size:12px;").arg(color));
         }
         if (hudModuleStrip_) {

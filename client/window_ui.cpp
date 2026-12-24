@@ -386,7 +386,7 @@ void Window::setupUi() {
     analysisScroll->setWidget(analysis_);
     analysisLayout->addWidget(analysisScroll, 1);
 
-    // 模块自检：11 个圆点，红=异常 / 绿=正常 / 灰=无数据
+    // 模块自检：11 个标记，橙色三角=异常 / 绿=正常 / 灰=无数据
     modulePanel_ = new QWidget;
     auto *moduleGrid = new QGridLayout(modulePanel_);
     moduleGrid->setContentsMargins(0, 6, 0, 0);
