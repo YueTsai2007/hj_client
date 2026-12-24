@@ -44,6 +44,7 @@ void Window::buildCombatView() {
     auto *mapLayout = new QVBoxLayout(mapPage);
     mapLayout->setContentsMargins(0, 0, 0, 0);
     mapHud_ = new Map;
+    mapHud_->setMinimumHeight(76);
     mapHud_->setProperty("demoMode", demoMode_);
     auto *fullMap = new Map;
     fullMap->setProperty("demoMode", demoMode_);
@@ -582,7 +583,12 @@ void Window::layoutCombatHud(const QRectF &content) {
             // 底部放不下血量条时，小地图上移到血量条上方，避免遮挡本机血量
             mapRaised = W - margin - mapW - sc(10) - centerLeft < kMinCenterW;
             const int mapBottom = mapRaised ? selfHpY - gap : H - margin;
-            if (mapRaised) mapH = qMin(mapH, mapBottom - sideTopY);
+            if (mapRaised) {
+                mapH = qMin(mapH, mapBottom - sideTopY);
+                // 常规小地图略微缩小即可容纳机制卡时，优先保留机制卡
+                const int mapHWithMech = mapBottom - sideTopY - mechH - gap;
+                if (minimapMode_ == 0 && mapHWithMech >= hudMapCard_->layout()->totalMinimumSize().height()) mapH = qMin(mapH, mapHWithMech);
+            }
             hudMapCard_->setGeometry(W - margin - mapW, mapBottom - mapH, mapW, mapH);
         }
     }
