@@ -75,8 +75,9 @@ void drawGaugeArc(QPainter &p, const QPointF &center, qreal radius, qreal width,
         const qreal from = i * step + gap * 0.5;
         const qreal length = step - gap;
         arc(from - 0.8, length + 1.6, QColor(4, 9, 16, 110), width + 2.0);
-        const bool warnZone = (i + 1.0) / segments > warnFrom;
-        arc(from, length, warnZone ? QColor(255, 160, 80, 120) : QColor(255, 255, 255, 70), width);
+        const qreal safe = qBound(0.0, warnFrom * segments - i, 1.0) * length;
+        if (safe > 0.0) arc(from, safe, QColor(255, 255, 255, 70), width);
+        if (safe < length) arc(from + safe, length - safe, QColor(255, 160, 80, 120), width);
         const qreal filled = qBound(0.0, ratio * segments - i, 1.0);
         if (filled > 0.0) arc(from, length * filled, fill, width);
     }
