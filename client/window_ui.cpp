@@ -115,22 +115,25 @@ void Window::setupUi() {
         header->addWidget(value, 1, column);
         return value;
     };
-    const auto base = [](bool blue) {
-        auto *bar = new LargeSkewedHealthBar(blue);
+    // 己方固定在左侧，与作战视图一致
+    const bool blueOnLeft = ownSide_ == 1;
+    const auto base = [header, blueOnLeft](bool blue) {
+        const bool onRight = blue != blueOnLeft;
+        auto *bar = new LargeSkewedHealthBar(onRight);
         bar->setFixedHeight(66);
         bar->setScale(0.9);
         bar->setAccent(blue ? ui_theme::kBlue : ui_theme::kRed);
         const auto title = blue ? QStringLiteral("蓝方基地") : QStringLiteral("红方基地");
         bar->setTitle(title);
         bar->setAccessibleName(title);
+        header->addWidget(bar, 1, onRight ? 5 : 0, 1, 2);
         return bar;
     };
     baseRed_ = label(QStringLiteral("--"));
     baseRed_->setParent(scorePanel);
     baseRed_->hide();
     baseRedBar_ = base(false);
-    header->addWidget(baseRedBar_, 1, 0, 1, 2);
-    scoreRed_ = score(2, "redScore");
+    scoreRed_ = score(blueOnLeft ? 4 : 2, "redScore");
     auto *clockGroup = new QVBoxLayout;
     clockGroup->setSpacing(0);
     round_ = label(QStringLiteral("等待比赛状态"), "caption");
@@ -140,12 +143,11 @@ void Window::setupUi() {
     clockGroup->addWidget(round_);
     clockGroup->addWidget(clock_);
     header->addLayout(clockGroup, 1, 3);
-    scoreBlue_ = score(4, "blueScore");
+    scoreBlue_ = score(blueOnLeft ? 2 : 4, "blueScore");
     baseBlue_ = label(QStringLiteral("--"));
     baseBlue_->setParent(scorePanel);
     baseBlue_->hide();
     baseBlueBar_ = base(true);
-    header->addWidget(baseBlueBar_, 1, 5, 1, 2);
     auto *links = new QHBoxLayout;
     links->addStretch();
     connection_ = label(QStringLiteral("裁判 · 正在连接"), "caption");
