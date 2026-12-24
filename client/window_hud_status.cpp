@@ -451,8 +451,8 @@ void Window::updateCombatHud() {
         hudSelfBuffLbl_->setText(status);
         setHudLabelColor(hudSelfBuffLbl_, stColor);
     }
-    if (crosshair_) crosshair_->setTelemetry(heatRatio, hpRatio);
-    if (aimReadout_) aimReadout_->setData(ammo, heatStr, maxHeatStr, heatRatio);
+    if (crosshair_) crosshair_->setHealthRatio(hpRatio);
+    if (aimReadout_) aimReadout_->setData(ammo, heatStr, heatRatio);
 
     // §2.2.4 血量覆盖双方，弹量仅属于己方。
     const auto bullets = unit.value(QStringLiteral("robotBullets")).toArray();

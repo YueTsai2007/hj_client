@@ -653,9 +653,8 @@ void Window::layoutCombatHud(const QRectF &content) {
         const int ch = sc(156);
         crosshair_->setGeometry((W - ch) / 2, (H - ch) / 2, ch, ch);
         const int readoutW = qMin(W - 2 * (squadW + margin + gap), ch + 2 * qMax(96, sc(130)));
-        const int readoutH = qMax(64, sc(84));
-        aimReadout_->setGeometry((W - readoutW) / 2, (H - readoutH) / 2, readoutW, readoutH);
-        aimReadout_->setMetrics(hudScale_, qRound(ch * 0.36) + sc(12));
+        aimReadout_->setGeometry((W - readoutW) / 2, (H - ch) / 2, readoutW, ch);
+        aimReadout_->setMetrics(hudScale_, ch);
     }
 
     for (auto *card : hudCards_)

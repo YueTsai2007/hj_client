@@ -43,31 +43,30 @@ private:
 class Crosshair : public QWidget {
 public:
     explicit Crosshair(QWidget *parent = nullptr);
-    void setTelemetry(qreal heatRatio, qreal hpRatio);
+    void setHealthRatio(qreal hpRatio);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    qreal heatRatio_ = -1.0;
     qreal hpRatio_ = -1.0;
 };
 
-// 准星两侧读数：左热量、右弹量；热量接近上限时变橙并显示警告图标。
+// 准星两侧读数：左侧分段热量弧与当前热量，右侧弹量；热量接近上限时变橙并显示警告图标。
 class AimReadout : public QWidget {
 public:
     explicit AimReadout(QWidget *parent = nullptr);
-    void setData(const QString &ammo, const QString &heat, const QString &maxHeat, qreal heatRatio);
-    void setMetrics(qreal scale, int innerRadius);
+    void setData(const QString &ammo, const QString &heat, qreal heatRatio);
+    void setMetrics(qreal scale, int crosshairSide);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    QString ammo_{"--"}, heat_{"--"}, maxHeat_{"--"};
+    QString ammo_{"--"}, heat_{"--"};
     qreal heatRatio_ = -1.0;
     qreal scale_ = 1.0;
-    int innerRadius_ = 60;
+    int crosshairSide_ = 156;
 };
 
 // 液态玻璃圆角战术卡片（HUD 容器）：实时折射模糊 + 曲面反光 + 双层菲涅尔描边。

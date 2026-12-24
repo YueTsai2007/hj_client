@@ -55,6 +55,58 @@ void drawWarnIcon(QPainter &p, const QRectF &r, const QColor &fill) {
     p.drawPoint(QPointF(r.center().x(), r.top() + r.height() * 0.84));
     p.restore();
 }
+// 准星两侧的分段弧形仪表，自下而上填充；warnFrom 之后的空段用淡橙标出危险区
+void drawGaugeArc(QPainter &p, const QPointF &center, qreal radius, qreal width, bool leftSide,
+                  qreal ratio, const QColor &fill, qreal warnFrom = 2.0) {
+    constexpr int segments = 10;
+    constexpr qreal span = 90.0;
+    constexpr qreal gap = 2.6;
+    const QRectF box(center.x() - radius, center.y() - radius, radius * 2.0, radius * 2.0);
+    const qreal start = leftSide ? 225.0 : -45.0;
+    const qreal direction = leftSide ? -1.0 : 1.0;
+    const qreal step = span / segments;
+    const auto arc = [&](qreal from, qreal length, const QColor &color, qreal penWidth) {
+        p.setPen(QPen(color, penWidth, Qt::SolidLine, Qt::FlatCap));
+        p.drawArc(box, qRound((start + direction * from) * 16.0), qRound(direction * length * 16.0));
+    };
+    p.save();
+    p.setBrush(Qt::NoBrush);
+    for (int i = 0; i < segments; ++i) {
+        const qreal from = i * step + gap * 0.5;
+        const qreal length = step - gap;
+        arc(from - 0.8, length + 1.6, QColor(4, 9, 16, 110), width + 2.0);
+        const bool warnZone = (i + 1.0) / segments > warnFrom;
+        arc(from, length, warnZone ? QColor(255, 160, 80, 120) : QColor(255, 255, 255, 70), width);
+        const qreal filled = qBound(0.0, ratio * segments - i, 1.0);
+        if (filled > 0.0) arc(from, length * filled, fill, width);
+    }
+    p.restore();
+}
+
+QPainterPath flamePath(const QRectF &r) {
+    const auto at = [&r](qreal x, qreal y) { return QPointF(r.left() + r.width() * x, r.top() + r.height() * y); };
+    QPainterPath path(at(0.55, 0.0));
+    path.cubicTo(at(0.60, 0.28), at(1.0, 0.42), at(0.95, 0.70));
+    path.cubicTo(at(0.92, 0.90), at(0.72, 1.0), at(0.50, 1.0));
+    path.cubicTo(at(0.25, 1.0), at(0.05, 0.88), at(0.05, 0.66));
+    path.cubicTo(at(0.05, 0.48), at(0.20, 0.42), at(0.26, 0.28));
+    path.cubicTo(at(0.34, 0.36), at(0.36, 0.42), at(0.38, 0.48));
+    path.cubicTo(at(0.52, 0.34), at(0.56, 0.18), at(0.55, 0.0));
+    return path;
+}
+
+QPainterPath bulletPath(const QRectF &r) {
+    const qreal w = r.width() * 0.46;
+    const qreal x = r.center().x() - w * 0.5;
+    QPainterPath path(QPointF(x, r.top() + r.height() * 0.74));
+    path.lineTo(x, r.top() + r.height() * 0.38);
+    path.cubicTo(QPointF(x, r.top() + r.height() * 0.16), QPointF(r.center().x() - w * 0.2, r.top()), QPointF(r.center().x(), r.top()));
+    path.cubicTo(QPointF(r.center().x() + w * 0.2, r.top()), QPointF(x + w, r.top() + r.height() * 0.16), QPointF(x + w, r.top() + r.height() * 0.38));
+    path.lineTo(x + w, r.top() + r.height() * 0.74);
+    path.closeSubpath();
+    path.addRect(QRectF(x, r.top() + r.height() * 0.83, w, r.height() * 0.17));
+    return path;
+}
 } // namespace
 
 // ---------------- Crosshair ----------------
@@ -64,11 +116,9 @@ Crosshair::Crosshair(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 }
 
-void Crosshair::setTelemetry(qreal heatRatio, qreal hpRatio) {
-    const qreal h = heatRatio < 0 ? -1.0 : qBound(0.0, heatRatio, 1.0);
+void Crosshair::setHealthRatio(qreal hpRatio) {
     const qreal p = hpRatio < 0 ? -1.0 : qBound(0.0, hpRatio, 1.0);
-    if (qFuzzyCompare(h + 2.0, heatRatio_ + 2.0) && qFuzzyCompare(p + 2.0, hpRatio_ + 2.0)) return;
-    heatRatio_ = h;
+    if (qFuzzyCompare(p + 2.0, hpRatio_ + 2.0)) return;
     hpRatio_ = p;
     update();
 }
@@ -92,28 +142,8 @@ void Crosshair::paintEvent(QPaintEvent *) {
     painter.drawEllipse(center, 2.2, 2.2);
 
     const qreal arcR = side * 0.36;
-    const QRectF arcRect(center.x() - arcR, center.y() - arcR, arcR * 2.0, arcR * 2.0);
-    const qreal penW = qMax(2.2, side * 0.02);
-
-    painter.setPen(QPen(QColor(255, 255, 255, 42), penW, Qt::SolidLine, Qt::FlatCap));
-    painter.drawArc(arcRect, 135 * 16, 90 * 16);
-    painter.drawArc(arcRect, -45 * 16, 90 * 16);
-
-    if (heatRatio_ >= 0.0) {
-        QColor heatColor = heatRatio_ > 0.78 ? ui_theme::kWarn
-                         : heatRatio_ > 0.50 ? ui_theme::kGoldLight
-                                             : ui_theme::kCyan;
-        heatColor.setAlpha(215);
-        painter.setPen(QPen(heatColor, penW, Qt::SolidLine, Qt::FlatCap));
-        painter.drawArc(arcRect, 225 * 16, qRound(-90.0 * 16.0 * heatRatio_));
-    }
-
-    if (hpRatio_ >= 0.0) {
-        QColor hpColor = hpRatio_ < 0.30 ? ui_theme::kWarn : ui_theme::kGreen;
-        hpColor.setAlpha(210);
-        painter.setPen(QPen(hpColor, penW, Qt::SolidLine, Qt::FlatCap));
-        painter.drawArc(arcRect, -45 * 16, qRound(90.0 * 16.0 * hpRatio_));
-    }
+    drawGaugeArc(painter, center, arcR, qMax(3.0, side * 0.024), false, hpRatio_,
+                 hpRatio_ < 0.30 ? ui_theme::kWarn : ui_theme::kGreen);
 
     // 顶部与底部悍匠齿轮微刻度
     painter.setPen(QPen(QColor(232, 163, 61, 95), 1.3));
@@ -131,59 +161,61 @@ AimReadout::AimReadout(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 }
 
-void AimReadout::setData(const QString &ammo, const QString &heat, const QString &maxHeat, qreal heatRatio) {
-    if (ammo_ == ammo && heat_ == heat && maxHeat_ == maxHeat && qFuzzyCompare(heatRatio_ + 2.0, heatRatio + 2.0)) return;
+void AimReadout::setData(const QString &ammo, const QString &heat, qreal heatRatio) {
+    if (ammo_ == ammo && heat_ == heat && qFuzzyCompare(heatRatio_ + 2.0, heatRatio + 2.0)) return;
     ammo_ = ammo;
     heat_ = heat;
-    maxHeat_ = maxHeat;
     heatRatio_ = heatRatio;
     update();
 }
 
-void AimReadout::setMetrics(qreal scale, int innerRadius) {
+void AimReadout::setMetrics(qreal scale, int crosshairSide) {
     scale_ = scale;
-    innerRadius_ = innerRadius;
+    crosshairSide_ = crosshairSide;
     update();
 }
 
 void AimReadout::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    QFont small = p.font();
-    small.setPixelSize(qMax(12, qRound(15.0 * scale_)));
-    small.setBold(true);
-    QFont big = small;
-    big.setPixelSize(qMax(20, qRound(28.0 * scale_)));
-    const QFontMetricsF smallFm(small), bigFm(big);
-    const qreal labelY = height() * 0.5 - 4.0 * scale_;
-    const qreal valueY = labelY + bigFm.ascent() * 0.95;
-
-    // 无底板，用深色描边保证亮画面上可读
-    const auto drawText = [&p](const QPointF &baseline, const QFont &font, const QString &text, const QColor &color) {
-        QPainterPath path;
-        path.addText(baseline, font, text);
-        p.strokePath(path, QPen(QColor(4, 9, 16, 215), 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.fillPath(path, color);
-    };
-
+    const QPointF center(width() * 0.5, height() * 0.5);
+    const qreal arcR = crosshairSide_ * 0.36;
     const bool hot = heatRatio_ > 0.78;
     const QColor heatColor = hot ? ui_theme::kWarn : heatRatio_ > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
-    const qreal left = width() * 0.5 - innerRadius_;
-    const QString heatLabel = QStringLiteral("热量");
-    const qreal labelX = left - smallFm.horizontalAdvance(heatLabel);
-    drawText(QPointF(labelX, labelY), small, heatLabel, hot ? ui_theme::kWarn : ui_theme::kTextPrimary);
-    if (hot) {
-        const qreal icon = smallFm.ascent();
-        drawWarnIcon(p, QRectF(labelX - icon - 4.0, labelY - icon * 0.88, icon, icon), ui_theme::kWarn);
-    }
-    const QString limit = QStringLiteral("/%1").arg(maxHeat_);
-    const qreal limitX = left - smallFm.horizontalAdvance(limit);
-    drawText(QPointF(limitX, valueY), small, limit, ui_theme::kTextPrimary);
-    drawText(QPointF(limitX - 2.0 - bigFm.horizontalAdvance(heat_), valueY), big, heat_, heatColor);
+    drawGaugeArc(p, center, arcR, qMax(3.0, crosshairSide_ * 0.024), true, heatRatio_, heatColor, 0.78);
 
-    const qreal right = width() * 0.5 + innerRadius_;
-    drawText(QPointF(right, labelY), small, QStringLiteral("弹量"), ui_theme::kTextPrimary);
-    drawText(QPointF(right, valueY), big, ammo_, ui_theme::kGoldLight);
+    QFont font = p.font();
+    font.setPixelSize(qMax(15, qRound(20.0 * scale_)));
+    font.setWeight(QFont::DemiBold);
+    const QFontMetricsF fm(font);
+    const qreal digitH = fm.tightBoundingRect(QStringLiteral("0")).height();
+    const qreal baseline = center.y() + digitH * 0.5;
+    const qreal icon = digitH * 1.05;
+    const qreal iconY = center.y() - icon * 0.5;
+    const qreal offset = arcR + qMax(8.0, 11.0 * scale_);
+    const qreal spacing = qMax(3.0, 4.0 * scale_);
+
+    // 无底板：细柔描边代替厚描边，亮画面上仍可辨认
+    const auto drawShape = [&p](const QPainterPath &path, const QColor &color) {
+        p.strokePath(path, QPen(QColor(4, 9, 16, 95), 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.strokePath(path, QPen(QColor(4, 9, 16, 150), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.fillPath(path, color);
+    };
+    const auto drawValue = [&](qreal x, const QString &text, const QColor &color) {
+        QPainterPath path;
+        path.addText(QPointF(x, baseline), font, text);
+        drawShape(path, color);
+    };
+
+    const qreal heatX = center.x() - offset - fm.horizontalAdvance(heat_);
+    const QRectF heatIcon(heatX - spacing - icon, iconY, icon, icon);
+    drawValue(heatX, heat_, hot ? ui_theme::kWarn : ui_theme::kTextPrimary);
+    if (hot) drawWarnIcon(p, heatIcon, ui_theme::kWarn);
+    else drawShape(flamePath(heatIcon.adjusted(icon * 0.1, 0, -icon * 0.1, 0)), heatColor);
+
+    const QRectF ammoIcon(center.x() + offset, iconY, icon * 0.8, icon);
+    drawShape(bulletPath(ammoIcon), ui_theme::kGoldLight);
+    drawValue(ammoIcon.right() + spacing, ammo_, ui_theme::kTextPrimary);
 }
 
 // ---------------- HudCard (Liquid Glass) ----------------
