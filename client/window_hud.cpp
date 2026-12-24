@@ -243,7 +243,7 @@ void Window::buildCombatView() {
     selfHeader->addStretch();
     selfHeader->addWidget(hudSelfBuffLbl_);
 
-    // 准星读数显示时此行隐藏；切到地图或没有图传时在此显示
+    // 准星读数显示时此行隐藏；切到地图、没有图传或被浮层遮住时在此显示
     hudAmmoHeatRow_ = new QWidget(hudSelfCard_);
     auto *ammoHeatLayout = new QVBoxLayout(hudAmmoHeatRow_);
     ammoHeatLayout->setContentsMargins(0, 0, 0, 0);
@@ -445,9 +445,10 @@ void Window::syncOverlayVisibility() {
     crosshair_->setVisible(combatVideo_->hasFrame() && combat_->stack()->currentIndex() == 0
                            && crosshairAction_->isChecked() && hudShortcutPanel_->isHidden() && !deadShown);
     const bool videoShown = combatVideo_->hasFrame() && combat_->stack()->currentIndex() == 0;
-    aimReadout_->setVisible(videoShown && hudShortcutPanel_->isHidden() && !deadShown);
-    if (hudAmmoHeatRow_->isHidden() != videoShown) {
-        hudAmmoHeatRow_->setVisible(!videoShown);
+    const bool readoutShown = videoShown && hudShortcutPanel_->isHidden() && !deadShown;
+    aimReadout_->setVisible(readoutShown);
+    if (hudAmmoHeatRow_->isHidden() != readoutShown) {
+        hudAmmoHeatRow_->setVisible(!readoutShown);
         if (!lastHudContent_.isEmpty()) layoutCombatHud(lastHudContent_);
     }
 }
