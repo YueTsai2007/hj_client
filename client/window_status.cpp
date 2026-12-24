@@ -269,20 +269,22 @@ void Window::refreshSummary() {
             return value.isString() ? value.toString() : fallback;
         };
         const bool blue = ownSide_ == 1;
-        const auto postRed = field("GlobalUnitStatus", "outpostRHealth");
-        const auto postBlue = field("GlobalUnitStatus", "outpostBHealth");
+        const auto postAlly = field("GlobalUnitStatus", blue ? "outpostBHealth" : "outpostRHealth");
+        const auto postEnemy = field("GlobalUnitStatus", blue ? "outpostRHealth" : "outpostBHealth");
         const auto economy = field("GlobalLogisticsStatus", "remainingEconomy");
         const auto fortAlly = field("GlobalUnitStatus", "baseStatus");
         const auto fortEnemy = field("GlobalUnitStatus", "enemyBaseStatus");
         const auto respawnGold = field("RobotRespawnStatus", "goldCostForRespawn");
         const auto canPay = messageFields("RobotRespawnStatus").value(QStringLiteral("canPayForRespawn"));
         topBar_->setText(QStringLiteral(
-            "<span style='color:#8da0b3'>前哨</span> <b style='color:#ff5a67'>%1</b> : <b style='color:#3ea8ff'>%2</b>"
+            "<span style='color:#8da0b3'>前哨</span> <b style='color:%8'>%1</b> : <b style='color:%9'>%2</b>"
             "　｜　<span style='color:#8da0b3'>经济</span> <span style='color:#ffc971'>%3</span>"
             "　｜　<span style='color:#8da0b3'>堡垒</span> %4 : %5"
             "　｜　<span style='color:#8da0b3'>买活</span> <span style='color:#ffc971'>%6</span> 金币 %7")
-            .arg(postRed, postBlue, economy, blue ? fortEnemy : fortAlly, blue ? fortAlly : fortEnemy, respawnGold,
-                 canPay.isBool() ? (canPay.toBool() ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")) : QStringLiteral("--")));
+            .arg(postAlly, postEnemy, economy, fortAlly, fortEnemy, respawnGold,
+                 canPay.isBool() ? (canPay.toBool() ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")) : QStringLiteral("--"),
+                 blue ? QStringLiteral("#3ea8ff") : QStringLiteral("#ff5a67"),
+                 blue ? QStringLiteral("#ff5a67") : QStringLiteral("#3ea8ff")));
     }
     if (analysis_) {
         const auto number = [this](const char *topic, const char *key) -> std::optional<qint64> {

@@ -44,6 +44,7 @@ void Window::buildCombatView() {
     auto *mapLayout = new QVBoxLayout(mapPage);
     mapLayout->setContentsMargins(0, 0, 0, 0);
     mapHud_ = new Map;
+    mapHud_->setMinimumHeight(76);
     mapHud_->setProperty("demoMode", demoMode_);
     auto *fullMap = new Map;
     fullMap->setProperty("demoMode", demoMode_);
@@ -563,6 +564,12 @@ void Window::layoutCombatHud(const QRectF &content) {
     hudShortcutPanel_->setGeometry((W - helpW) / 2, (H - 200) / 2, helpW, 200);
 
     // 右下角：增大尺寸的液态玻璃战术小地图（M 键缩放）
+    const int bottomEdgePad = 2;
+    const int selfHpH = qMax(40, sc(46));
+    const int selfHpY = H - bottomEdgePad - selfHpH;
+    const int centerLeft = focusMode_ ? margin : margin + selfW + sc(10);
+    constexpr int kMinCenterW = 320;
+    bool mapRaised = false;
     int mapW = 0;
     if (hudMapCard_) {
         if (focusMode_ || minimapMode_ == 2 || combat_->stack()->currentIndex() == 1) {
@@ -572,8 +579,17 @@ void Window::layoutCombatHud(const QRectF &content) {
             mapW = minimapMode_ == 1
                 ? qMax(300, qMin(W - margin * 2 - selfW - sc(380), sc(600)))
                 : qMin(W - 2 * margin - selfW - gap, qMax(268, sc(380)));
-            const int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
-            hudMapCard_->setGeometry(W - margin - mapW, H - margin - mapH, mapW, mapH);
+            int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
+            // 底部放不下血量条时，小地图上移到血量条上方，避免遮挡本机血量
+            mapRaised = W - margin - mapW - sc(10) - centerLeft < kMinCenterW;
+            const int mapBottom = mapRaised ? selfHpY - gap : H - margin;
+            if (mapRaised) {
+                mapH = qMin(mapH, mapBottom - sideTopY);
+                // 常规小地图略微缩小即可容纳机制卡时，优先保留机制卡
+                const int mapHWithMech = mapBottom - sideTopY - mechH - gap;
+                if (minimapMode_ == 0 && mapHWithMech >= hudMapCard_->layout()->totalMinimumSize().height()) mapH = qMin(mapH, mapHWithMech);
+            }
+            hudMapCard_->setGeometry(W - margin - mapW, mapBottom - mapH, mapW, mapH);
         }
     }
 
@@ -581,18 +597,14 @@ void Window::layoutCombatHud(const QRectF &content) {
     hudMechPanel_->setVisible(!focusMode_ && sideTopY + mechH + gap <= rightLimit);
 
     // 底部居中贴底边：加长压低独立本机血量条 + 紧贴其上方的半透明消息流
-    const int bottomEdgePad = 2;
-    const int centerLeft = focusMode_ ? margin : margin + selfW + sc(10);
-    const int centerRight = W - margin - (mapW > 0 ? mapW + sc(10) : 0);
-    const int centerAvail = qMax(320, centerRight - centerLeft);
-    const int selfHpH = qMax(40, sc(46));
+    const int centerRight = W - margin - (mapW > 0 && !mapRaised ? mapW + sc(10) : 0);
+    const int centerAvail = qMax(kMinCenterW, centerRight - centerLeft);
     const int selfHpW = qMin(centerAvail, qMax(480, sc(920)));
     const int selfHpX = centerLeft + (centerAvail - selfHpW) / 2;
-    const int selfHpY = H - bottomEdgePad - selfHpH;
     if (hudSelfHpCard_) hudSelfHpCard_->setGeometry(selfHpX, selfHpY, selfHpW, selfHpH);
 
     if (hudFeed_) {
-        hudFeed_->setVisible(!focusMode_);
+        hudFeed_->setVisible(!focusMode_ && !mapRaised);
         const int feedGap = qMax(4, sc(5));
         const int feedH = qMax(90, sc(112));
         const int feedW = qMin(centerAvail, qMax(selfHpW, sc(560)));

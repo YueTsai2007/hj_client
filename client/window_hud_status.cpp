@@ -128,10 +128,10 @@ void Window::updateCombatHud() {
             : canPay.toBool() ? QStringLiteral(" <span style='color:#5ce6a0;font-size:%1px'>(可买)</span>").arg(px(12))
                               : QStringLiteral(" <span style='color:#8ea3b8;font-size:%1px'>(不可买)</span>").arg(px(12));
         hudTacticalStrip_->setText(QStringLiteral(
-            "<span style='color:#9cb0c5;font-size:%6px'>经济</span> <b style='color:#ffc971;font-size:%7px'>%1</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>科技</span> <b style='color:#3ce8ff;font-size:%7px'>Lv.%2</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>加密</span> <b style='color:#ffc971;font-size:%7px'>Lv.%3</b>"
-            "　<span style='color:#6e8399'>|</span>　<span style='color:#9cb0c5;font-size:%6px'>买活</span> <b style='color:#ffc971;font-size:%7px'>%4</b>%5")
+            "<span style='color:#c6d5e3;font-size:%6px'>经济</span> <b style='color:#ffc971;font-size:%7px'>%1</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#c6d5e3;font-size:%6px'>科技</span> <b style='color:#3ce8ff;font-size:%7px'>Lv.%2</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#c6d5e3;font-size:%6px'>加密</span> <b style='color:#ffc971;font-size:%7px'>Lv.%3</b>"
+            "　<span style='color:#6e8399'>|</span>　<span style='color:#c6d5e3;font-size:%6px'>买活</span> <b style='color:#ffc971;font-size:%7px'>%4</b>%5")
             .arg(gold, tech, enc, payGold, buyState).arg(px(12)).arg(px(17)));
     }
 
@@ -353,15 +353,15 @@ void Window::updateCombatHud() {
         heatRatio = heatVal.toDouble() / maxHeatVal.toDouble();
     if (hudSelfAmmoLbl_) {
         hudSelfAmmoLbl_->setText(QStringLiteral(
-            "<span style='color:#9cb0c5;font-size:%2px'>弹量 </span>"
+            "<span style='color:#c6d5e3;font-size:%2px'>弹量 </span>"
             "<b style='color:#ffc971;font-size:%3px'>%1</b>"
-            "<span style='color:#9cb0c5;font-size:%2px'> 发</span>")
+            "<span style='color:#c6d5e3;font-size:%2px'> 发</span>")
             .arg(ammo).arg(px(12)).arg(px(19)));
     }
     const QColor heatCol = heatRatio > 0.78 ? ui_theme::kRed : heatRatio > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
     if (hudSelfHeatLbl_) {
         hudSelfHeatLbl_->setText(QStringLiteral(
-            "<span style='color:#9cb0c5;font-size:%4px'>热量 </span>"
+            "<span style='color:#c6d5e3;font-size:%4px'>热量 </span>"
             "<b style='color:%3;font-size:%5px'>%1</b>"
             "<span style='color:#8ea3b8;font-size:%6px'> / %2</span>")
             .arg(heatStr, maxHeatStr, heatCol.name()).arg(px(12)).arg(px(17)).arg(px(13)));
@@ -390,7 +390,7 @@ void Window::updateCombatHud() {
         const QString curBufStr = bufVal.isDouble() ? QString::number(bufVal.toInt()) : QStringLiteral("--");
         const QString maxBufStr = maxBuf > 0 ? QString::number(maxBuf) : QStringLiteral("--");
         hudSelfBufferLbl_->setText(QStringLiteral(
-            "<span style='color:#9cb0c5;font-size:%4px'>底盘缓冲 </span>"
+            "<span style='color:#c6d5e3;font-size:%4px'>底盘缓冲 </span>"
             "<b style='color:%3;font-size:%5px'>%1</b>"
             "<span style='color:#8ea3b8;font-size:%6px'> / %2 J</span>")
             .arg(curBufStr, maxBufStr, bufCol.name()).arg(px(12)).arg(px(17)).arg(px(13)));
@@ -610,7 +610,7 @@ void Window::updateCombatHud() {
             const int remSec = qMax(0, b.leftSec - static_cast<int>(elapsedSec));
             const QString col = b.type == 4 ? QStringLiteral("#ff6b77") : QStringLiteral("#5ce6a0");
             html += QStringLiteral(
-                "<tr><td style='color:#9cb0c5;font-size:%5px'>%1</td>"
+                "<tr><td style='color:#c6d5e3;font-size:%5px'>%1</td>"
                 "<td align='right'><b style='color:%2;font-size:%6px'>Lv.%3 · %4s</b></td></tr>")
                 .arg(buffName(b.type), col).arg(b.level).arg(remSec).arg(px(12)).arg(px(15));
             ++buffCount;
@@ -649,7 +649,7 @@ void Window::updateCombatHud() {
             if (nm.isEmpty()) continue;
             QString val;
             if (id >= 3) {
-                const QString col = sec > 0 ? QStringLiteral("#5ce6a0") : sec < 0 ? QStringLiteral("#ff6b77") : QStringLiteral("#9cb0c5");
+                const QString col = sec > 0 ? QStringLiteral("#5ce6a0") : sec < 0 ? QStringLiteral("#ff6b77") : QStringLiteral("#c6d5e3");
                 const QString dir = sec > 0 ? QStringLiteral("己方推进") : sec < 0 ? QStringLiteral("对方推进") : QStringLiteral("僵持");
                 val = QStringLiteral("<b style='color:%1;font-size:%4px'>%2 %3s</b>").arg(col, dir).arg(qAbs(sec)).arg(px(15));
             } else {
@@ -709,8 +709,8 @@ void Window::updateCombatHud() {
             lastDartOpen_ = open;
         }
         html += QStringLiteral(
-            "<tr><td style='color:#9cb0c5;font-size:%3px'>科技核心</td><td align='right'><b style='color:#3ce8ff;font-size:%4px'>%1</b></td></tr>"
-            "<tr><td style='color:#9cb0c5;font-size:%3px'>能量机关</td><td align='right'><b style='color:#ffc971;font-size:%4px'>%2</b></td></tr>"
+            "<tr><td style='color:#c6d5e3;font-size:%3px'>科技核心</td><td align='right'><b style='color:#3ce8ff;font-size:%4px'>%1</b></td></tr>"
+            "<tr><td style='color:#c6d5e3;font-size:%3px'>能量机关</td><td align='right'><b style='color:#ffc971;font-size:%4px'>%2</b></td></tr>"
             "</table>").arg(coreLabel, runeLabel).arg(px(12)).arg(px(15));
         const int oldHeight = hudMechBody_->sizeHint().height();
         hudMechBody_->setText(html);
