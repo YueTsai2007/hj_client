@@ -616,8 +616,9 @@ void Window::updateCombatHud() {
             ++buffCount;
         }
         html += QStringLiteral("</table>");
+        const int oldHeight = hudTelemetryBody_->sizeHint().height();
         if (buffCount > 0) hudTelemetryBody_->setText(html);
-        if (hudBuffRows_ != buffCount) {
+        if (hudBuffRows_ != buffCount || hudTelemetryBody_->sizeHint().height() != oldHeight) {
             hudBuffRows_ = buffCount;
             needRelayout = true;
         }
@@ -711,9 +712,10 @@ void Window::updateCombatHud() {
             "<tr><td style='color:#9cb0c5;font-size:%3px'>科技核心</td><td align='right'><b style='color:#3ce8ff;font-size:%4px'>%1</b></td></tr>"
             "<tr><td style='color:#9cb0c5;font-size:%3px'>能量机关</td><td align='right'><b style='color:#ffc971;font-size:%4px'>%2</b></td></tr>"
             "</table>").arg(coreLabel, runeLabel).arg(px(12)).arg(px(15));
+        const int oldHeight = hudMechBody_->sizeHint().height();
         hudMechBody_->setText(html);
         const int newMechRows = 2 + count;
-        if (hudMechRows_ != newMechRows) {
+        if (hudMechRows_ != newMechRows || hudMechBody_->sizeHint().height() != oldHeight) {
             hudMechRows_ = newMechRows;
             needRelayout = true;
         }
