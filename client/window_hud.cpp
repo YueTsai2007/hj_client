@@ -578,10 +578,11 @@ void Window::layoutCombatHud(const QRectF &content) {
             mapW = minimapMode_ == 1
                 ? qMax(300, qMin(W - margin * 2 - selfW - sc(380), sc(600)))
                 : qMin(W - 2 * margin - selfW - gap, qMax(268, sc(380)));
-            const int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
+            int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
             // 底部放不下血量条时，小地图上移到血量条上方，避免遮挡本机血量
             mapRaised = W - margin - mapW - sc(10) - centerLeft < kMinCenterW;
             const int mapBottom = mapRaised ? selfHpY - gap : H - margin;
+            if (mapRaised) mapH = qMin(mapH, mapBottom - sideTopY);
             hudMapCard_->setGeometry(W - margin - mapW, mapBottom - mapH, mapW, mapH);
         }
     }
