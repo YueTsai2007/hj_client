@@ -157,7 +157,7 @@ void Window::arrangeModules() {
     bottomRow_->show();
 
     setSplitterSizes(workspace_, workspaceSizes, {600, 400});
-    setSplitterSizes(primaryColumn_, primarySizes, {700, 300});
+    setSplitterSizes(primaryColumn_, primarySizes, {640, 360});
     setSplitterSizes(sidebar_, sidebarSizes, defaultSidebarSizes(sidebarModules_.size()));
     setSplitterSizes(bottomRow_, bottomSizes, {500, 500});
 }
@@ -169,7 +169,7 @@ void Window::applyDefaultLayout() {
     if (detailsDock_) detailsDock_->hide();
     arrangeModules();
     workspace_->setSizes({600, 400});
-    primaryColumn_->setSizes({700, 300});
+    primaryColumn_->setSizes({640, 360});
     sidebar_->setSizes(defaultSidebarSizes(sidebarModules_.size()));
     bottomRow_->setSizes({500, 500});
 }
@@ -246,7 +246,7 @@ void Window::applyWindowPreferences() {
     bottomModules_ = restoreModuleOrder(settings.value("bottomOrder").toStringList(), defaultBottom_);
     arrangeModules();
     setSplitterSizes(workspace_, savedSplitterSizes(settings, "workspaceSizes"), {600, 400});
-    setSplitterSizes(primaryColumn_, savedSplitterSizes(settings, "primarySizes"), {700, 300});
+    setSplitterSizes(primaryColumn_, savedSplitterSizes(settings, "primarySizes"), {640, 360});
     setSplitterSizes(sidebar_, savedSplitterSizes(settings, "sidebarSizes"),
                      defaultSidebarSizes(sidebarModules_.size()));
     setSplitterSizes(bottomRow_, savedSplitterSizes(settings, "bottomSizes"), {500, 500});

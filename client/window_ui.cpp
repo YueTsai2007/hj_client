@@ -36,7 +36,19 @@ public:
         viewport()->setAutoFillBackground(false);
     }
 
+    // 少量固定条目均分列表高度，避免下方留白
+    void setRowStretch(int minHeight, int maxHeight) {
+        minRow_ = minHeight;
+        maxRow_ = maxHeight;
+        connect(model(), &QAbstractItemModel::rowsInserted, this, [this] { stretchRows(); }, Qt::QueuedConnection);
+    }
+
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QListWidget::resizeEvent(event);
+        stretchRows();
+    }
+
     void scrollContentsBy(int dx, int dy) override {
         QListWidget::scrollContentsBy(dx, dy);
         viewport()->update();
@@ -60,6 +72,15 @@ protected:
     }
 
 private:
+    void stretchRows() {
+        if (maxRow_ <= 0 || count() == 0) return;
+        const int rowHeight = qBound(minRow_, viewport()->height() / count() - 2 * spacing(), maxRow_);
+        for (int i = 0; i < count(); ++i)
+            if (item(i)->sizeHint().height() != rowHeight) item(i)->setSizeHint(QSize(120, rowHeight));
+    }
+
+    int minRow_ = 0;
+    int maxRow_ = 0;
     QPixmap logo_;
     int logoSize_ = 0;
 };
@@ -329,9 +350,12 @@ void Window::setupUi() {
     position_->setParent(scorePanel);
     radar_->setParent(scorePanel);
 
-    ally_ = new WatermarkedList;
-    enemy_ = new WatermarkedList;
-    for (auto *list : {ally_, enemy_}) {
+    auto *allyList = new WatermarkedList;
+    auto *enemyList = new WatermarkedList;
+    ally_ = allyList;
+    enemy_ = enemyList;
+    for (auto *list : {allyList, enemyList}) {
+        list->setRowStretch(38, 84);
         list->setSelectionMode(QAbstractItemView::NoSelection);
         list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         list->setSpacing(1);
@@ -362,7 +386,7 @@ void Window::setupUi() {
     analysisScroll->setWidget(analysis_);
     analysisLayout->addWidget(analysisScroll, 1);
 
-    // 模块自检：11 个圆点，红=异常 / 绿=正常 / 灰=无数据
+    // 模块自检：11 个标记，橙色三角=异常 / 绿=正常 / 灰=无数据
     modulePanel_ = new QWidget;
     auto *moduleGrid = new QGridLayout(modulePanel_);
     moduleGrid->setContentsMargins(0, 6, 0, 0);

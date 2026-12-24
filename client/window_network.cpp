@@ -377,7 +377,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             }
             const QString msg = QStringLiteral("%1 · 持续 %2 秒 · 累计 %3 次")
                 .arg(typeName, fieldValue(fields, "penaltyEffectSec"), fieldValue(fields, "totalPenaltyNum"));
-            self->addEvent(msg, true, QStringLiteral("判罚"), ui_theme::kRed);
+            self->addEvent(msg, true, QStringLiteral("判罚"), ui_theme::kWarn);
         }, Qt::QueuedConnection);
     });
     std::string error;
@@ -426,6 +426,13 @@ QString Window::formatRobotId(uint32_t robotId, int ownSide) {
     return QStringLiteral("%1%2(%3)").arg(sideTag, kind).arg(num);
 }
 
+QString Window::zoneName(bool blueZone, const QString &zone, int ownSide) {
+    const QString side = ownSide < 0
+        ? (blueZone ? QStringLiteral("蓝方") : QStringLiteral("红方"))
+        : (blueZone == (ownSide == 1) ? QStringLiteral("己方") : QStringLiteral("敌方"));
+    return side + zone;
+}
+
 QString Window::formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent) {
     bool banner = false;
     QString bannerTag = QStringLiteral("事件");
@@ -433,14 +440,14 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
     const QString cleanParam = param.trimmed();
     QString text;
 
-    auto ctrlLabel = [](const QString &p, bool baseMode) -> QString {
+    auto ctrlLabel = [ownSide](const QString &p, bool baseMode) -> QString {
         const int v = p.toInt();
         if (!baseMode) {
             switch (v) {
-            case 1: return QStringLiteral("红方临时控制");
-            case 2: return QStringLiteral("红方完全控制");
-            case 3: return QStringLiteral("蓝方临时控制");
-            case 4: return QStringLiteral("蓝方完全控制");
+            case 1: return zoneName(false, QStringLiteral("临时控制"), ownSide);
+            case 2: return zoneName(false, QStringLiteral("完全控制"), ownSide);
+            case 3: return zoneName(true, QStringLiteral("临时控制"), ownSide);
+            case 4: return zoneName(true, QStringLiteral("完全控制"), ownSide);
             default: break;
             }
         } else {
@@ -460,7 +467,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
             const uint32_t killer = parts.at(0).trimmed().toUInt(&okK);
             const uint32_t victim = parts.at(1).trimmed().toUInt(&okV);
             const int victimSide = victim >= 100 ? 1 : 0;
-            col = (okV && ownSide >= 0 && victimSide == ownSide) ? ui_theme::kRed : ui_theme::kGreen;
+            col = (okV && ownSide >= 0 && victimSide == ownSide) ? ui_theme::kWarn : ui_theme::kGreen;
             text = QStringLiteral("%1 击毁了 %2")
                 .arg(okK ? formatRobotId(killer, ownSide) : parts.at(0),
                      okV ? formatRobotId(victim, ownSide) : parts.at(1));
@@ -480,7 +487,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
                                     : QStringLiteral("前哨站已被摧毁（%1）").arg(cleanParam);
         break;
     case 3:
-        banner = true;
+        banner = false;
         bannerTag = QStringLiteral("机关");
         col = ui_theme::kCyan;
         text = QStringLiteral("能量机关灯臂点亮（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
@@ -494,19 +501,19 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
     // 阵地控制变更仅保留在底部消息流，不触发顶部横幅
     case 5:
         banner = false;
-        text = QStringLiteral("R 前哨阵地控制变更：%1").arg(ctrlLabel(cleanParam, false));
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("前哨阵地"), ownSide), ctrlLabel(cleanParam, false));
         break;
     case 6:
         banner = false;
-        text = QStringLiteral("B 前哨阵地控制变更：%1").arg(ctrlLabel(cleanParam, false));
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("前哨阵地"), ownSide), ctrlLabel(cleanParam, false));
         break;
     case 7:
         banner = false;
-        text = QStringLiteral("R 基地阵地控制变更：%1").arg(ctrlLabel(cleanParam, true));
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("基地阵地"), ownSide), ctrlLabel(cleanParam, true));
         break;
     case 8:
         banner = false;
-        text = QStringLiteral("B 基地阵地控制变更：%1").arg(ctrlLabel(cleanParam, true));
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("基地阵地"), ownSide), ctrlLabel(cleanParam, true));
         break;
     case 9:
         banner = true;
@@ -515,7 +522,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
         break;
     case 10:
-        banner = true;
+        banner = cleanParam == QStringLiteral("1");
         bannerTag = QStringLiteral("飞镖");
         col = ui_theme::kCyan;
         text = cleanParam == QStringLiteral("1")
@@ -525,12 +532,12 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
     case 11:
         banner = true;
         bannerTag = QStringLiteral("警报");
-        col = ui_theme::kRed;
+        col = ui_theme::kWarn;
         text = cleanParam.isEmpty() ? QStringLiteral("基地正在遭受攻击")
                                     : QStringLiteral("基地遭受攻击（%1）").arg(cleanParam);
         break;
     case 12:
-        banner = true;
+        banner = false;
         bannerTag = QStringLiteral("前哨");
         col = ui_theme::kGold;
         text = QStringLiteral("前哨站装甲停止旋转");
@@ -538,7 +545,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
     case 13:
         banner = true;
         bannerTag = QStringLiteral("基地");
-        col = ui_theme::kRed;
+        col = ui_theme::kWarn;
         text = QStringLiteral("基地护甲已展开");
         break;
     case 14:
@@ -548,14 +555,14 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         text = QStringLiteral("重装战亡临时激活（进入强制退出缓冲）");
         break;
     case 15:
-        banner = true;
+        banner = false;
         bannerTag = QStringLiteral("装配");
         col = ui_theme::kCyan;
         text = cleanParam.isEmpty() ? QStringLiteral("战队装配结果已下发")
                                     : QStringLiteral("战队装配更新（方案 %1）").arg(cleanParam);
         break;
     case 16:
-        banner = true;
+        banner = false;
         bannerTag = QStringLiteral("重装");
         col = ui_theme::kGoldLight;
         text = QStringLiteral("重装已安装 42mm 模块化发射机构");
@@ -579,7 +586,7 @@ void Window::addEvent(const QString &text, bool topBanner, const QString &banner
     QColor color("#ffc971");
     if (text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血")) || text.contains(QStringLiteral("罚"))
         || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击")) || text.contains(QStringLiteral("阵亡")))
-        color = QColor("#ff5a67");
+        color = ui_theme::kWarn;
     else if (text.contains(QStringLiteral("兑换")) || text.contains(QStringLiteral("经济")) || text.contains(QStringLiteral("金币"))
              || text.contains(QStringLiteral("恢复")) || text.contains(QStringLiteral("复活")) || text.contains(QStringLiteral("激活")))
         color = QColor("#7fe0a8");
@@ -589,7 +596,8 @@ void Window::addEvent(const QString &text, bool topBanner, const QString &banner
     item->setForeground(color);
     events_->insertItem(0, item);
     while (events_->count() > 100) delete events_->takeItem(events_->count() - 1);
-    if (hudFeed_) {
+    // 顶部提示结束后才进入底部历史，同一事件不同时出现两次
+    if (hudFeed_ && !(topBanner && eventAlert_)) {
         const bool sticky = text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血"))
             || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击"));
         hudFeed_->pushMessage(QDateTime::currentDateTime().toString("HH:mm:ss"), text, color, sticky);

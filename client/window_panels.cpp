@@ -179,7 +179,7 @@ void Window::sendExchange() {
         }
         addEvent(QStringLiteral("兑换请求：%1 发（%2）").arg(quantity).arg(exchangeCmdType_ == 2 ? QStringLiteral("42mm") : QStringLiteral("17mm")));
     } else if (exchangeStatus_) {
-        exchangeStatus_->setStyleSheet(QStringLiteral("color:#ff8a93;font-size:14px;font-weight:700;"));
+        exchangeStatus_->setStyleSheet(QStringLiteral("color:#ff8a1f;font-size:14px;font-weight:700;"));
         exchangeStatus_->setText(QStringLiteral("✘ 发送失败（未连接或被限流）"));
         QTimer::singleShot(4000, this, [this] { if (exchangeStatus_) { exchangeStatus_->clear(); exchangeStatus_->setStyleSheet(QStringLiteral("color:#7fe0a8;font-size:14px;font-weight:700;")); } });
     }
