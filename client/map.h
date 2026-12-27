@@ -13,6 +13,8 @@ public:
     void flip();
     void setMirror(bool mirror);
     void setRobotPosition(uint id, QPointF position, qreal yaw = qQNaN());
+    void setRadarPosition(uint id, QPointF position);
+    void clearRadarPositions();
     void clearRobotPositions();
     void expireRobotPositions();
     // 己方/敌方血量（0..3 己方，4..7 敌方，顺序 1/3/4/7），以及“自己”的 id
@@ -22,7 +24,13 @@ protected:
 private:
     void paintSchematic(QPainter &p);
     QPixmap schematic_;
-    struct RobotMarker { QPointF position; qreal yaw = qQNaN(); QElapsedTimer age; };
+    struct RobotMarker {
+        QPointF position;
+        qreal yaw = qQNaN();
+        QElapsedTimer age;
+        QPointF radarPosition;
+        QElapsedTimer radarAge;
+    };
     QHash<uint, RobotMarker> robots_;
     std::vector<uint32_t> health_, maxHealth_;
     uint ownId_ = 0;

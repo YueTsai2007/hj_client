@@ -241,6 +241,13 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         QMetaObject::invokeMethod(self, [self, data, record] {
             if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RadarInfoToClient")) return;
             const auto &fields = record.fields;
+            if (record.radarFormatEpoch != self->radarFormatEpoch_) return;
+            if (data.radar_single_robot_info.empty()) {
+                self->forEachMap([](Map *map) { map->clearRadarPositions(); });
+                self->radar_->setText(QStringLiteral("雷达坐标：--"));
+                self->radarAge_.invalidate();
+                return;
+            }
             if (data.radar_single_robot_info.size() != 8) {
                 self->radar_->setText(QStringLiteral("雷达数据长度异常：%1（预期 8）").arg(data.radar_single_robot_info.size()));
                 self->radarAge_.invalidate(); return;
@@ -270,7 +277,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                         const bool isEnemy = i < 4;
                         const int targetSide = isEnemy ? (1 - self->ownSide_) : self->ownSide_;
                         const uint rid = static_cast<uint>(ids[i % 4] + targetSide * 100);
-                        self->forEachMap([&](Map *map) { map->setRobotPosition(rid, QPointF(rx, ry)); });
+                        self->forEachMap([&](Map *map) { map->setRadarPosition(rid, QPointF(rx, ry)); });
                     }
                 }
             }
@@ -365,6 +372,7 @@ Window::MessageRecord Window::recordRaw(const std::string &topic, const std::str
         std::lock_guard<std::mutex> lock(recordsMutex_);
         if (!transportConnected_) return {};
         record.connectionEpoch = transportEpoch_;
+        if (topic == "RadarInfoToClient") record.radarFormatEpoch = radarFormatEpoch_;
     }
     record.receivedTick = monotonicMs();
     record.receivedAt = QDateTime::currentMSecsSinceEpoch();
@@ -390,6 +398,7 @@ Window::MessageRecord Window::recordRaw(const std::string &topic, const std::str
     {
         std::lock_guard<std::mutex> lock(recordsMutex_);
         if (!transportConnected_ || transportEpoch_ != record.connectionEpoch) return {};
+        if (topic == "RadarInfoToClient" && record.radarFormatEpoch != radarFormatEpoch_) return {};
         auto &stored = records_[topic];
         record.count = stored.count + 1;
         stored = record;

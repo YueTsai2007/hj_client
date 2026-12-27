@@ -1,4 +1,5 @@
 #include "window.h"
+#include "map.h"
 #include "floating_panel.h"
 #include "window_helpers.h"
 #include <QDateTime>
@@ -61,11 +62,16 @@ void Window::setupDetails() {
     format->setToolTip(QStringLiteral("与发送端的线格式保持一致"));
     actions->addWidget(format);
     connect(format, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        rm2027::setRadarWireFormat(index == 0 ? rm2027::RadarWireFormat::NestedMessage : rm2027::RadarWireFormat::FlatPackedUint32);
+        {
+            std::lock_guard<std::mutex> lock(recordsMutex_);
+            rm2027::setRadarWireFormat(index == 0 ? rm2027::RadarWireFormat::NestedMessage : rm2027::RadarWireFormat::FlatPackedUint32);
+            ++radarFormatEpoch_;
+            records_.erase("RadarInfoToClient");
+        }
+        forEachMap([](Map *map) { map->clearRadarPositions(); });
         radarAge_.invalidate();
         radar_->setText(QStringLiteral("雷达格式已切换，等待新数据"));
-        std::lock_guard<std::mutex> lock(recordsMutex_);
-        records_.erase("RadarInfoToClient");
+        updateCombatHud();
     });
     layout->addLayout(actions);
     layout->addWidget(hint);

@@ -117,6 +117,7 @@ private:
         std::string error;
         uint64_t count = 0;
         uint64_t connectionEpoch = 0;
+        uint64_t radarFormatEpoch = 0;
         qint64 receivedAt = 0;
         qint64 receivedTick = 0;
     };
@@ -129,6 +130,7 @@ private:
     std::map<std::string, MessageRecord> records_;
     // Transport epoch is accessed under recordsMutex_; GUI epoch is UI-thread only.
     uint64_t transportEpoch_ = 0;
+    uint64_t radarFormatEpoch_ = 0;
     bool transportConnected_ = false;
     uint64_t connectionEpoch_ = 0;
     MessageRecord ownStaticStatus_;
