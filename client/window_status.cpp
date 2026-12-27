@@ -232,7 +232,7 @@ void Window::updateAlert() {
         report("GlobalLogisticsStatus", "经济");
         report("RobotDynamicStatus", "本机状态");
         report("RobotModuleStatus", "模块状态");
-        report("RadarInfoToClient", "雷达");
+        // 雷达为触发式消息，坐标仍按 markStale() 过期，静默不代表链路异常。
         if (!health_.empty() && health_.size() != 8)
             issues << QStringLiteral("机器人血量数据长度异常");
     }
