@@ -199,20 +199,26 @@ void Window::buildModulePanelDock() {
 
 void Window::sendRespawn() {
     if (!client_) return;
-    const auto respawn = messageFields("RobotRespawnStatus");
-    const bool pending = respawn.value(QStringLiteral("isPendingRespawn")).toBool(false);
-    const bool canPay = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
-    if (!pending || !canPay) {
+    const auto epoch = connectionEpoch_;
+    const auto currentCost = [this] {
+        const auto status = messageFields("RobotRespawnStatus");
+        if (!status.value(QStringLiteral("isPendingRespawn")).toBool() ||
+            !status.value(QStringLiteral("canPayForRespawn")).toBool()) return -1;
+        return status.value(QStringLiteral("goldCostForRespawn")).toInt(-1);
+    };
+    const int gold = currentCost();
+    if (gold < 0) {
         showExchangeStatus(QStringLiteral("当前不可买活：需处于待复活且允许金币复活"), QColor("#ff8a1f"));
         return;
     }
-    const int gold = respawn.value(QStringLiteral("goldCostForRespawn")).toInt(-1);
-    const QString prompt = gold >= 0
-        ? QStringLiteral("确认花费 %1 金币立即买活？").arg(gold)
-        : QStringLiteral("确认立即买活？");
+    const QString prompt = QStringLiteral("确认花费 %1 金币立即买活？").arg(gold);
     if (QMessageBox::question(this, QStringLiteral("买活确认"), prompt,
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
         return;
+    if (!client_ || connectionEpoch_ != epoch || currentCost() != gold) {
+        showExchangeStatus(QStringLiteral("买活状态或费用已变化，请重新确认"), QColor("#ff8a1f"));
+        return;
+    }
     auto command = std::make_unique<rm2027::CommonCommand>();
     command->cmd_type = 4;   // 协议：兑换立即复活
     command->param = 0;

@@ -444,6 +444,15 @@ void Window::refreshSummary() {
                 .arg(numberText(valueOf("TechCoreMotionStateSync", "basicState")), timing);
             break;
         }
+        case Role::Engineer: {
+            const auto core = messageFields("TechCoreMotionStateSync");
+            text = QStringLiteral("科技核心状态：%1　最高难度：%2\n剩余时间：总计 %3　当前步骤 %4")
+                .arg(numberText(core.value(QStringLiteral("basicState"))),
+                     numberText(core.value(QStringLiteral("maximumDifficultyLevel"))),
+                     numberText(core.value(QStringLiteral("remainTimeAll"))),
+                     numberText(core.value(QStringLiteral("remainTimeStep"))));
+            break;
+        }
         case Role::Sentry:
             text = QStringLiteral("哨兵姿态：%1\n最近控制结果：%2")
                 .arg(numberText(valueOf("SentryStatusSync", "postureId")),

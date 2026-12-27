@@ -51,11 +51,8 @@ COMBAT_STATIC = dict(max_heat=120, heat_cooldown_rate=30, max_buffer_energy=60, 
 
 
 def squad_index(robot_id):
-    number = robot_id % 100
-    if number not in SQUAD:
-        return 1
-    index = SQUAD.index(number)
-    return index if robot_id < 100 else index + 4
+    # 双方客户端均以己方为前四项。
+    return SQUAD.index(robot_id % 100)
 
 
 def combat_status(t):
@@ -80,8 +77,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("端口必须在 1 到 65535 之间")
-    if args.robot_id <= 0 or args.robot_id >= 200:
-        parser.error("机器人 ID 必须在 1 到 199 之间")
+    if not 0 < args.robot_id < 200 or args.robot_id % 100 not in SQUAD:
+        parser.error("机器人 ID 仅支持 1、3、4、7 及对应蓝方 ID 101、103、104、107")
 
     library = args.lib or ROOT / "build" / "librm2027c.so"
     if args.lib or library.is_file():
