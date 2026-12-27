@@ -1309,9 +1309,8 @@ void DeathOverlay::paintEvent(QPaintEvent *) {
         pillBg = QColor(92, 230, 160, 48);
         pillBorder = QColor(92, 230, 160, 165);
         pillTxt = QColor("#c6ffe1");
-    } else if (state_.canPayRespawn) {
-        const QString goldStr = state_.payGold >= 0 ? QString::number(state_.payGold) : QStringLiteral("--");
-        actionText = QStringLiteral("按 [O] 立即买活 · 消耗 %1 金币").arg(goldStr);
+    } else if (state_.isPendingRespawn && state_.canPayRespawn && state_.payGold >= 0) {
+        actionText = QStringLiteral("按 [O] 打开买活面板 · %1 金币").arg(state_.payGold);
         pillBg = QColor(232, 160, 62, 62);
         pillBorder = QColor(255, 201, 113, 210);
         pillTxt = ui_theme::kGoldLight;

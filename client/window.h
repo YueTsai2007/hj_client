@@ -70,6 +70,8 @@ private:
     void updateExchangePanel();
     void sendExchange();
     void sendRespawn();
+    int respawnCost(QString &reason);
+    void checkRespawnResult();
     static QSettings preferences();
     void applyWindowPreferences();
     void setupDetails();
@@ -259,6 +261,8 @@ private:
     QSpinBox *exchangeQty_ = nullptr;
     class QCheckBox *exchangeRemote_ = nullptr;
     QPushButton *respawnButton_ = nullptr;
+    qint64 respawnSentAt_ = -1;
+    uint64_t respawnEpoch_ = 0;
     QTimer *exchangeStatusTimer_ = nullptr;
     int exchangeCmdType_ = 0;
     int lastHudFontPx_ = -1;
