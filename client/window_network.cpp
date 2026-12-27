@@ -5,7 +5,6 @@
 #include "ui_theme.h"
 #include "brand.h"
 #include "map.h"
-#include "video_view.h"
 #include <QStyle>
 #include "rm2027/api/messages.h"
 #include "rm2027/api/detail/registry.h"
@@ -13,11 +12,7 @@
 #include <google/protobuf/util/json_util.h>
 #include "topics.h"
 #include <QDateTime>
-#include <QImage>
-#include <QListWidget>
 #include <QMetaObject>
-#include <QThread>
-#include <QStackedWidget>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QTimer>
@@ -103,28 +98,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 std::lock_guard<std::mutex> lock(self->recordsMutex_);
                 if (self->transportEpoch_ != epoch) return;
             }
-            self->connectionEpoch_ = epoch;
-            self->connected_ = connected;
-            self->connection_->setText(connected ? QStringLiteral("● 已连接") : QStringLiteral("● 连接断开 / 重试中"));
-            self->connection_->setProperty("up", connected);
-            self->connection_->style()->unpolish(self->connection_);
-            self->connection_->style()->polish(self->connection_);
-            const QString status = connected ? QStringLiteral("等待当前连接更新") : QStringLiteral("连接断开");
-            self->dataStatus_->setText(connected ? QStringLiteral("等待比赛首包") : QStringLiteral("连接断开，等待新数据"));
-            self->resetMatchState(true);
-            self->scoreRed_->setText("--");
-            self->scoreBlue_->setText("--");
-            self->clock_->setText("--:--");
-            self->round_->setText(status);
-            self->setBaseHealth(self->baseRed_, self->baseRedBar_, QStringLiteral("--"));
-            self->setBaseHealth(self->baseBlue_, self->baseBlueBar_, QStringLiteral("--"));
-            self->damage_->setText(QStringLiteral("累计伤害　") + status);
-            self->economy_->setText(QStringLiteral("经济数据　") + status);
-            self->showHealthPlaceholder(status);
-            self->position_->setText(QStringLiteral("机器人坐标：") + status);
-            self->radar_->setText(QStringLiteral("雷达坐标：") + status);
-            self->refreshSummary();
-            self->updateAlert();
+            self->applyConnectionState(connected, epoch);
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::GameStatus>([self, takeRecord](std::unique_ptr<rm2027::GameStatus> msg) {
@@ -354,299 +328,35 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     });
     std::string error;
     if (!client_->start(&error)) connection_->setText(QStringLiteral("启动失败：") + QString::fromStdString(error));
-    rm2027::VideoReceiverOptions videoOptions; videoOptions.port = videoPort;
-    video_ = std::make_unique<rm2027::VideoReceiver>(videoOptions);
-    video_->setFrameHandler([self](const rm2027::VideoFrame &) {
-        if (!self->isAlive()) return;
-        if (!self->videoPending_.exchange(true, std::memory_order_acq_rel)) {
-            QMetaObject::invokeMethod(self, [self] {
-                if (!self->isAlive()) return;
-                self->videoPending_.store(false, std::memory_order_release);
-                self->updateVideo();
-            }, Qt::QueuedConnection);
-        }
-    });
-    if (!video_->start(&error)) {
-        videoStatus_->setText(QStringLiteral("启动失败：") + QString::fromStdString(error));
-        videoLink_->setText(QStringLiteral("图传 · 启动失败"));
-        videoView_->setPlaceholder(QStringLiteral("图传启动失败"));
-        if (combatVideo_) combatVideo_->setPlaceholder(QStringLiteral("图传启动失败"));
-    }
-    timer_ = new QTimer(this);
-    connect(timer_, &QTimer::timeout, this, &Window::updateVideo);
-    timer_->start(250);
+    startVideo(videoPort);
     auto *summaryTimer = new QTimer(this);
     connect(summaryTimer, &QTimer::timeout, this, [this] { markStale(); refreshSummary(); updateAlert(); });
     summaryTimer->start(200);
 }
-QString Window::formatRobotId(uint32_t robotId, int ownSide) {
-    if (robotId == 0) return QStringLiteral("未知目标");
-    const int side = robotId >= 100 ? 1 : 0;
-    const uint32_t num = side ? robotId - 100 : robotId;
-    QString kind;
-    switch (num) {
-    case 1: kind = QStringLiteral("重装"); break;
-    case 2: kind = QStringLiteral("工程"); break;
-    case 3: case 4: case 5: kind = QStringLiteral("步兵"); break;
-    case 6: kind = QStringLiteral("空中"); break;
-    case 7: kind = QStringLiteral("哨兵"); break;
-    default: kind = QStringLiteral("单位"); break;
-    }
-    const QString sideTag = ownSide >= 0
-        ? (side == ownSide ? QStringLiteral("己") : QStringLiteral("敌"))
-        : (side == 0 ? QStringLiteral("红") : QStringLiteral("蓝"));
-    return QStringLiteral("%1%2(%3)").arg(sideTag, kind).arg(num);
-}
 
-QString Window::zoneName(bool blueZone, const QString &zone, int ownSide) {
-    const QString side = ownSide < 0
-        ? (blueZone ? QStringLiteral("蓝方") : QStringLiteral("红方"))
-        : (blueZone == (ownSide == 1) ? QStringLiteral("己方") : QStringLiteral("敌方"));
-    return side + zone;
-}
-
-QString Window::formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent) {
-    bool banner = false;
-    QString bannerTag = QStringLiteral("事件");
-    QColor col = ui_theme::kGoldLight;
-    const QString cleanParam = param.trimmed();
-    QString text;
-
-    auto ctrlLabel = [ownSide](const QString &p, bool baseMode) -> QString {
-        const int v = p.toInt();
-        if (!baseMode) {
-            switch (v) {
-            case 1: return zoneName(false, QStringLiteral("临时控制"), ownSide);
-            case 2: return zoneName(false, QStringLiteral("完全控制"), ownSide);
-            case 3: return zoneName(true, QStringLiteral("临时控制"), ownSide);
-            case 4: return zoneName(true, QStringLiteral("完全控制"), ownSide);
-            default: break;
-            }
-        } else {
-            return p;
-        }
-        return p.isEmpty() ? QStringLiteral("状态变更") : p;
-    };
-
-    switch (eventId) {
-    case 1: {
-        banner = true;
-        bannerTag = QStringLiteral("击杀");
-        const QStringList parts = cleanParam.split(QLatin1Char(','), Qt::SkipEmptyParts);
-        if (parts.size() >= 2) {
-            bool okK = false, okV = false;
-            const uint32_t killer = parts.at(0).trimmed().toUInt(&okK);
-            const uint32_t victim = parts.at(1).trimmed().toUInt(&okV);
-            const int victimSide = victim >= 100 ? 1 : 0;
-            col = (okV && ownSide >= 0 && victimSide == ownSide) ? ui_theme::kWarn : ui_theme::kGreen;
-            text = QStringLiteral("%1 击毁了 %2")
-                .arg(okK ? formatRobotId(killer, ownSide) : parts.at(0),
-                     okV ? formatRobotId(victim, ownSide) : parts.at(1));
-        } else {
-            bool ok = false;
-            const uint32_t v = cleanParam.toUInt(&ok);
-            text = QStringLiteral("单位被击毁：%1").arg(ok ? formatRobotId(v, ownSide) : cleanParam);
-            col = ui_theme::kGoldLight;
-        }
-        break;
-    }
-    case 2:
-        banner = true;
-        bannerTag = QStringLiteral("前哨");
-        col = ui_theme::kGoldLight;
-        text = cleanParam.isEmpty() ? QStringLiteral("前哨站已被摧毁")
-                                    : QStringLiteral("前哨站已被摧毁（%1）").arg(cleanParam);
-        break;
-    case 3:
-        banner = false;
-        bannerTag = QStringLiteral("机关");
-        col = ui_theme::kCyan;
-        text = QStringLiteral("能量机关灯臂点亮（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
-        break;
-    case 4:
-        banner = true;
-        bannerTag = QStringLiteral("机关");
-        col = ui_theme::kGreen;
-        text = QStringLiteral("能量机关已激活（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
-        break;
-    // 阵地控制变更仅保留在底部消息流，不触发顶部横幅
-    case 5:
-        banner = false;
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("前哨阵地"), ownSide), ctrlLabel(cleanParam, false));
-        break;
-    case 6:
-        banner = false;
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("前哨阵地"), ownSide), ctrlLabel(cleanParam, false));
-        break;
-    case 7: {
-        banner = false;
-        const int v = cleanParam.toInt();
-        QString ctrl = cleanParam.isEmpty() ? QStringLiteral("状态变更") : cleanParam;
-        if (v == 1) ctrl = zoneName(false, QStringLiteral("完全控制"), ownSide);
-        else if (v == 2) ctrl = zoneName(true, QStringLiteral("临时控制"), ownSide);
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("基地阵地"), ownSide), ctrl);
-        break;
-    }
-    case 8: {
-        banner = false;
-        const int v = cleanParam.toInt();
-        QString ctrl = cleanParam.isEmpty() ? QStringLiteral("状态变更") : cleanParam;
-        if (v == 1) ctrl = zoneName(true, QStringLiteral("完全控制"), ownSide);
-        else if (v == 2) ctrl = zoneName(false, QStringLiteral("临时控制"), ownSide);
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("基地阵地"), ownSide), ctrl);
-        break;
-    }
-    case 9:
-        banner = true;
-        bannerTag = QStringLiteral("飞镖");
-        col = ui_theme::kGoldLight;
-        text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
-        break;
-    case 10:
-        banner = cleanParam == QStringLiteral("1");
-        bannerTag = QStringLiteral("飞镖");
-        col = ui_theme::kCyan;
-        text = cleanParam == QStringLiteral("1")
-            ? QStringLiteral("飞镖发射井闸门已开启")
-            : QStringLiteral("飞镖闸门状态变化（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
-        break;
-    case 11:
-        banner = true;
-        bannerTag = QStringLiteral("警报");
-        col = ui_theme::kWarn;
-        text = cleanParam.isEmpty() ? QStringLiteral("基地正在遭受攻击")
-                                    : QStringLiteral("基地遭受攻击（%1）").arg(cleanParam);
-        break;
-    case 12:
-        banner = false;
-        bannerTag = QStringLiteral("前哨");
-        col = ui_theme::kGold;
-        text = QStringLiteral("前哨站装甲停止旋转");
-        break;
-    case 13:
-        banner = true;
-        bannerTag = QStringLiteral("基地");
-        col = ui_theme::kWarn;
-        text = QStringLiteral("基地护甲已展开");
-        break;
-    case 14:
-        banner = true;
-        bannerTag = QStringLiteral("重装");
-        col = ui_theme::kGoldLight;
-        text = QStringLiteral("重装战亡临时激活（进入强制退出缓冲）");
-        break;
-    case 15:
-        banner = false;
-        bannerTag = QStringLiteral("装配");
-        col = ui_theme::kCyan;
-        text = cleanParam.isEmpty() ? QStringLiteral("战队装配结果已下发")
-                                    : QStringLiteral("战队装配更新（方案 %1）").arg(cleanParam);
-        break;
-    case 16:
-        banner = false;
-        bannerTag = QStringLiteral("重装");
-        col = ui_theme::kGoldLight;
-        text = QStringLiteral("重装已安装 42mm 模块化发射机构");
-        break;
-    default:
-        banner = false;
-        text = QStringLiteral("事件 %1  %2").arg(eventId).arg(cleanParam);
-        break;
-    }
-
-    if (showBanner) *showBanner = banner;
-    if (tag) *tag = bannerTag;
-    if (accent) *accent = col;
-    return text;
-}
-
-void Window::addEvent(const QString &text, bool topBanner, const QString &bannerTag, const QColor &bannerAccent) {
-    const QString line = QDateTime::currentDateTime().toString("HH:mm:ss") + QStringLiteral("  ") + text;
-    // 先构造未插入的 item，再 insertItem(0)，避免“同一 item 已在列表中再次插入”
-    auto *item = new QListWidgetItem(line);
-    QColor color("#ffc971");
-    if (text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血")) || text.contains(QStringLiteral("罚"))
-        || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击")) || text.contains(QStringLiteral("阵亡")))
-        color = ui_theme::kWarn;
-    else if (text.contains(QStringLiteral("兑换")) || text.contains(QStringLiteral("经济")) || text.contains(QStringLiteral("金币"))
-             || text.contains(QStringLiteral("恢复")) || text.contains(QStringLiteral("复活")) || text.contains(QStringLiteral("激活")))
-        color = QColor("#7fe0a8");
-    else if (text.contains(QStringLiteral("局")) || text.contains(QStringLiteral("阶段")) || text.contains(QStringLiteral("比分"))
-             || text.contains(QStringLiteral("控制变更")))
-        color = QColor("#6fb6ff");
-    item->setForeground(color);
-    events_->insertItem(0, item);
-    while (events_->count() > 100) delete events_->takeItem(events_->count() - 1);
-    // 顶部提示结束后才进入底部历史，同一事件不同时出现两次
-    if (hudFeed_ && !(topBanner && eventAlert_)) {
-        const bool sticky = text.contains(QStringLiteral("判罚")) || text.contains(QStringLiteral("扣血"))
-            || text.contains(QStringLiteral("离线")) || text.contains(QStringLiteral("遭受攻击"));
-        hudFeed_->pushMessage(QDateTime::currentDateTime().toString("HH:mm:ss"), text, color, sticky);
-    }
-    if (topBanner && eventAlert_) {
-        eventAlert_->pushAlert(bannerTag.isEmpty() ? QStringLiteral("提示") : bannerTag,
-                               text, bannerAccent.isValid() ? bannerAccent : color);
-    }
-}
-
-void Window::updateVideo() {
-    Q_ASSERT(QThread::currentThread() == thread());
-    if (!video_ || !video_->running()) {
-        if (frameAge_.isValid() || !latestVideoFrame_.isNull()) {
-            frameAge_.invalidate();
-            latestVideoFrame_ = {};
-            videoView_->setPlaceholder(QStringLiteral("图传接收已停止"));
-            if (combatVideo_) combatVideo_->setPlaceholder(QStringLiteral("图传接收已停止"));
-            videoLink_->setText(QStringLiteral("图传 · 已停止"));
-            videoStatus_->setText(QStringLiteral("图传接收器未运行"));
-            syncOverlayVisibility();
-        }
-        return;
-    }
-    rm2027::VideoFrame info;
-    if (video_->getLatestFrame(&videoSequence_, &frame_, &info) && info.width > 0 && info.height > 0 &&
-        info.stride >= static_cast<qint64>(info.width) * 3 &&
-        frame_.size() >= static_cast<size_t>(info.stride) * info.height) {
-        const QImage raw(frame_.data(), info.width, info.height, info.stride, QImage::Format_BGR888);
-        const QImage owned = raw.convertToFormat(QImage::Format_RGB32);
-        if (!owned.isNull()) {
-            const bool hadFrame = frameAge_.isValid();
-            latestVideoFrame_ = owned;
-            const bool combatActive = !mainStack_ || mainStack_->currentWidget() == combat_;
-            if (combatVideo_ && combatActive) combatVideo_->setFrame(owned);
-            if (videoView_ && !combatActive) videoView_->setFrame(owned);
-            frameAge_.restart();
-            gotVideo_ = true;
-            if (!hadFrame) syncOverlayVisibility();
-            const auto vs = video_->stats();
-            const double fps = vs.decodeFps > 0.5 ? vs.decodeFps
-                : (combatVideo_ && combatVideo_->videoFps() > 0.5 ? combatVideo_->videoFps() : videoView_->videoFps());
-            if (vs.waitingKeyframe) {
-                videoLink_->setText(QStringLiteral("图传 · 重同步"));
-                videoStatus_->setText(QStringLiteral("等待关键帧 · %1 × %2").arg(info.width).arg(info.height));
-            } else {
-                videoLink_->setText(QStringLiteral("图传 · 正常"));
-                QString st = QStringLiteral("接收中 · %1 × %2").arg(info.width).arg(info.height);
-                if (fps > 0.5) st += QStringLiteral(" · %1 FPS").arg(qRound(fps));
-                if (vs.rxMbps >= 0.05) st += QStringLiteral(" · %1 Mbps").arg(vs.rxMbps, 0, 'f', 1);
-                videoStatus_->setText(st);
-            }
-            return;
-        }
-    }
-    const auto vs = video_->stats();
-    if (frameAge_.isValid() && frameAge_.elapsed() > 2000) {
-        latestVideoFrame_ = {};
-        videoView_->setPlaceholder(QStringLiteral("图传已中断"));
-        if (combatVideo_) combatVideo_->setPlaceholder(QStringLiteral("图传已中断"));
-        videoLink_->setText(QStringLiteral("图传 · 中断"));
-        videoStatus_->setText(QStringLiteral("等待恢复"));
-        frameAge_.invalidate();
-        syncOverlayVisibility();
-    } else if (!frameAge_.isValid() && vs.decodeErrors > 0) {
-        videoStatus_->setText(QStringLiteral("图传解码错误（%1），等待关键帧").arg(vs.decodeErrors));
-        videoLink_->setText(QStringLiteral("图传 · 解码异常"));
-    }
+void Window::applyConnectionState(bool connected, uint64_t epoch) {
+    connectionEpoch_ = epoch;
+    connected_ = connected;
+    connection_->setText(connected ? QStringLiteral("● 已连接") : QStringLiteral("● 连接断开 / 重试中"));
+    connection_->setProperty("up", connected);
+    connection_->style()->unpolish(connection_);
+    connection_->style()->polish(connection_);
+    const QString status = connected ? QStringLiteral("等待当前连接更新") : QStringLiteral("连接断开");
+    dataStatus_->setText(connected ? QStringLiteral("等待比赛首包") : QStringLiteral("连接断开，等待新数据"));
+    resetMatchState(true);
+    scoreRed_->setText("--");
+    scoreBlue_->setText("--");
+    clock_->setText("--:--");
+    round_->setText(status);
+    setBaseHealth(baseRed_, baseRedBar_, QStringLiteral("--"));
+    setBaseHealth(baseBlue_, baseBlueBar_, QStringLiteral("--"));
+    damage_->setText(QStringLiteral("累计伤害　") + status);
+    economy_->setText(QStringLiteral("经济数据　") + status);
+    showHealthPlaceholder(status);
+    position_->setText(QStringLiteral("机器人坐标：") + status);
+    radar_->setText(QStringLiteral("雷达坐标：") + status);
+    refreshSummary();
+    updateAlert();
 }
 
 Window::MessageRecord Window::recordRaw(const std::string &topic, const std::string &payload) {

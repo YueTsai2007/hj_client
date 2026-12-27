@@ -63,6 +63,10 @@ private:
     void buildCombatView();
     void layoutCombatHud(const QRectF &content);
     void updateCombatHud();
+    int hudPixels(int base) const;
+    void updateSquadHud(const QJsonObject &unit, const QColor &allyColor, const QColor &enemyColor);
+    void updateMechanismHud(const QColor &allyColor, const QColor &enemyColor);
+    void updateRobotHud(const QJsonObject &respawn, const QColor &allyColor);
     void syncOverlayVisibility();
     void buildExchangePanel();
     void buildModulePanelDock();
@@ -86,6 +90,8 @@ private:
     static QString zoneName(bool blueZone, const QString &zone, int ownSide);
     static QString formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent);
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
+    void applyConnectionState(bool connected, uint64_t epoch);
+    void startVideo(quint16 videoPort);
     void updateVideo();
     void markStale();
     void resetMatchState(bool disconnect);
