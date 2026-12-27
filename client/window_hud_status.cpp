@@ -252,6 +252,12 @@ void Window::updateCombatHud() {
     const bool dynValid = !dynamic.isEmpty();
     bool hpOk = false;
     const int hpValue = dynValid ? hp.toInt(&hpOk) : -1;
+    // 受击只需要两次有效血量，未知上限时仍可计算损失值。
+    if (hpOk && hpValue >= 0 && lastSelfHp_ > hpValue) {
+        if (vignette_ && !ui_theme::reduceMotion) vignette_->triggerHitFlash();
+        if (aimReadout_) aimReadout_->showDamage(lastSelfHp_ - hpValue);
+    }
+    lastSelfHp_ = hpOk ? hpValue : -1;
     if (hudSelfBar_) {
         if (hpOk && maxHp > 0 && hpValue <= maxHp) {
             hpRatio = static_cast<qreal>(hpValue) / maxHp;
@@ -276,12 +282,7 @@ void Window::updateCombatHud() {
             } else if (hpRatio > 0.40) {
                 lowHpAlerted_ = false;
             }
-            if (lastSelfHp_ > hpValue) {
-                if (vignette_ && !ui_theme::reduceMotion) vignette_->triggerHitFlash();
-                if (aimReadout_) aimReadout_->showDamage(lastSelfHp_ - hpValue);
-            }
             if (vignette_) vignette_->setLowHealthRatio(hpRatio);
-            lastSelfHp_ = hpValue;
         } else {
             hudSelfBar_->setAccent(allyColor);
             hudSelfBar_->reset();
@@ -291,7 +292,6 @@ void Window::updateCombatHud() {
                 hudSelfHpPct_->setText(QStringLiteral("--"));
                 setHudLabelColor(hudSelfHpPct_, ui_theme::kTextSecondary);
             }
-            lastSelfHp_ = -1;
             if (vignette_) vignette_->setLowHealthRatio(-1.0);
         }
     }
