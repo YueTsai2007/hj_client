@@ -44,11 +44,27 @@ OVERRIDES = {
 }
 
 
+COMBAT_STATIC = dict(max_heat=120, heat_cooldown_rate=30)
+
+
+def combat_status(t):
+    """12 秒一轮的本机战斗过程：开火升温、冷却、连续受击、补血补弹。"""
+    t %= 12
+    firing = min(t, 3.5)
+    heat = max(0, 34 * firing - 30 * max(0, t - 3.5))
+    health = 150 - (20 if t >= 5 else 0) - (10 if t >= 5.6 else 0) - (60 if t >= 7 else 0)
+    if t >= 9.5:
+        health = 150
+    ammo = 45 if t >= 10.5 else 45 - int(firing * 8)
+    return dict(current_heat=heat, current_health=health, remaining_ammo=ammo)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3333)
     parser.add_argument("--lib", type=Path, help="已编译的 librm2027c.so")
+    parser.add_argument("--combat", action="store_true", help="以 10 Hz 循环模拟本机开火、受击和补给")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("端口必须在 1 到 65535 之间")
@@ -83,7 +99,11 @@ def main():
                                                     y=y, z=0, yaw=0))
                         continue
                     sample = {**samples[topic], **OVERRIDES.get(topic, {})}
+                    if args.combat and topic == "RobotDynamicStatus":
+                        continue
                     if topic == "RobotStaticStatus":
+                        if args.combat:
+                            sample.update(COMBAT_STATIC)
                         for robot_id, maximum in MAX_HEALTH.items():
                             server.send(topic, {**sample, "robot_id": robot_id, "max_health": maximum})
                         continue
@@ -92,7 +112,14 @@ def main():
                         sample["stage_elapsed_sec"] = 22 + tick % 399
                     server.send(topic, sample)
                 tick += 1
-            time.sleep(1)
+            if not args.combat:
+                time.sleep(1)
+                continue
+            dynamic = {**samples["RobotDynamicStatus"], **OVERRIDES["RobotDynamicStatus"]}
+            for _ in range(10):
+                if server.subscribed_client_count:
+                    server.send("RobotDynamicStatus", {**dynamic, **combat_status(time.monotonic())})
+                time.sleep(.1)
 
 
 if __name__ == "__main__":

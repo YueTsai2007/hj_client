@@ -9,6 +9,7 @@ cmake --build build/hj-client --target HJ_Client -j 4
 ```
 
 可通过 `--help` 查看选项。连接真实裁判系统时将地址、端口和机器人 ID 按实际配置修改。
+Linux 图传建议使用包含 [QTBUG-102484 修复](https://github.com/qt/qtbase/commit/830b1550de303dd59c29a87c28e44fa41112b8f4) 的 Qt。Ubuntu 22.04 自带的 Qt 5.15.3 在本地测试中出现过间歇性崩溃，尚未确认根因。
 本地可运行后端示例服务器 `RM2027-CustomTerminal-CommunicationBackend/build/rm_api_demo server 3333` 测试连接。
 
 当前地图是示意图，尚未接入坐标。机器人血量按后端文档映射为己方和敌方各 1、3、4、7 号；当收到与机器人编号及阵营匹配且未过期的最大血量时显示比例血条；否则仅显示血量数值。机器人位置与雷达位置以原始坐标显示，未映射到示意地图。图传、界面视觉对照和真实设备尚需完整联调。
@@ -28,8 +29,11 @@ python3 RM2027-CustomTerminal-CommunicationBackend/python/run_server.py --host 1
 ./build/hj-client/HJ_Client --host 127.0.0.1 --port 3333 --id 3 --video-port 3334
 ```
 后台消息demo
-```python
-python3 python/run_demo_server.py --host 127.0.0.1 --port 3333
+```bash
+cmake --build build/hj-client -j 4
+python3 python/run_demo_server.py --lib "$(find build/hj-client -name librm2027c.so | head -1)" --combat
+# 另一个终端运行；没有图传时用模拟背景。去掉服务器的 --combat 可恢复普通演示。
+HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 ```
 
 ---
@@ -47,6 +51,8 @@ python3 python/run_demo_server.py --host 127.0.0.1 --port 3333
 | `F11` / `Esc` | 全屏 / 退出全屏 |
 
 - **作战视图**：16:9 letterbox 舞台，窗口比例不符时上下或左右留黑边；HUD 按 `scale = 画面宽/1920` 整组缩放，不重排。
+- **动态反馈**：左弧的半透明段按本机冷却速率估计停火 1 秒可散去的热量，不考虑后续开火或增益。超过上限的 78% 时弧线脉动。弹量减少时准星扩张，中心点不动；重装余弹 ≤3、其他兵种 ≤20 时图标短暂闪动，随后保持橙色。掉血时右弧保留短暂残影并显示损失值。
+- **减少动画**：按 F3 进入数据视图，在“更多 → 减少动画”关闭准星动效和受击闪光，保留数值、预估冷却段和警告色。设置会自动保存。
 - **数据视图**：左列上地图、左下战场事件与即时战术数据；右列上双方机器人、右下图传；顶部为前哨/经济/堡垒/买活状态条。
 - **机制提示条**：`GlobalSpecialMechanism` 有生效机制时出现，按官方枚举翻译：1 己方堡垒被激活、2 对方堡垒被激活、3 R 前哨阵地、4 B 前哨阵地、5 R 基地阵地、6 B 基地阵地；3–6 的时间带符号（<0 对方推进、>0 己方推进、0 无变化）。无机制时整条隐藏。
 - **模块自检**：`RobotModuleStatus` 的 11 个模块，全部正常时合并为一格“自检正常”，只展开异常项（橙色加警告图标），无数据为灰色。
@@ -92,4 +98,3 @@ python3 python/run_demo_server.py --host 127.0.0.1 --port 3333
 | Event / PenaltyInfo | 触发式 | 3s |
 
 HUD 只在上述消息的接收计数变化时重建，因此界面刷新率跟随实际下行频率，而不是固定定时器硬刷。
-
