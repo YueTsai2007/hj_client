@@ -55,9 +55,10 @@ void drawWarnIcon(QPainter &p, const QRectF &r, const QColor &fill) {
     p.drawPoint(QPointF(r.center().x(), r.top() + r.height() * 0.84));
     p.restore();
 }
-// 准星两侧的分段弧形仪表，自下而上填充；warnFrom 之后的空段用淡橙标出危险区
+// 准星两侧的分段弧形仪表，自下而上填充；warnFrom 之后的空段用淡橙标出危险区，ratio 到 ghostTo 之间填 ghost
 void drawGaugeArc(QPainter &p, const QPointF &center, qreal radius, qreal width, bool leftSide,
-                  qreal ratio, const QColor &fill, qreal warnFrom = 2.0) {
+                  qreal ratio, const QColor &fill, qreal warnFrom = 2.0,
+                  qreal ghostTo = 0.0, const QColor &ghost = QColor()) {
     constexpr int segments = 10;
     constexpr qreal span = 90.0;
     constexpr qreal gap = 2.6;
@@ -79,6 +80,8 @@ void drawGaugeArc(QPainter &p, const QPointF &center, qreal radius, qreal width,
         if (safe > 0.0) arc(from, safe, QColor(255, 255, 255, 70), width);
         if (safe < length) arc(from + safe, length - safe, QColor(255, 160, 80, 120), width);
         const qreal filled = qBound(0.0, ratio * segments - i, 1.0);
+        const qreal ghosted = qBound(0.0, ghostTo * segments - i, 1.0);
+        if (ghosted > filled) arc(from + length * filled, length * (ghosted - filled), ghost, width);
         if (filled > 0.0) arc(from, length * filled, fill, width);
     }
     p.restore();
@@ -110,9 +113,52 @@ QPainterPath bulletPath(const QRectF &r) {
 }
 } // namespace
 
+// ---------------- MotionWidget ----------------
+
+MotionWidget::MotionWidget(QWidget *parent) : QWidget(parent) {
+    motionTimer_ = new QTimer(this);
+    motionTimer_->setTimerType(Qt::PreciseTimer);
+    motionTimer_->setInterval(25);
+    connect(motionTimer_, &QTimer::timeout, this, [this] {
+        const qreal dt = qMin(0.1, motionClock_.restart() / 1000.0);
+        if (!advance(dt)) motionTimer_->stop();
+        update();
+    });
+}
+
+void MotionWidget::hideEvent(QHideEvent *event) {
+    motionTimer_->stop();
+    snapToTarget();
+    QWidget::hideEvent(event);
+}
+
+void MotionWidget::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    wake();
+}
+
+void MotionWidget::wake() {
+    update();
+    if (!isVisible() || ui_theme::reduceMotion) {
+        motionTimer_->stop();
+        snapToTarget();
+        return;
+    }
+    if (motionTimer_->isActive()) return;
+    motionClock_.start();
+    motionTimer_->start();
+}
+
+bool MotionWidget::approach(qreal &value, qreal target, qreal dt, qreal tau) {
+    value += (target - value) * (1.0 - std::exp(-dt / tau));
+    if (std::abs(target - value) >= 0.002) return true;
+    value = target;
+    return false;
+}
+
 // ---------------- Crosshair ----------------
 
-Crosshair::Crosshair(QWidget *parent) : QWidget(parent) {
+Crosshair::Crosshair(QWidget *parent) : MotionWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 }
@@ -120,8 +166,37 @@ Crosshair::Crosshair(QWidget *parent) : QWidget(parent) {
 void Crosshair::setHealthRatio(qreal hpRatio) {
     const qreal p = hpRatio < 0 ? -1.0 : qBound(0.0, hpRatio, 1.0);
     if (qFuzzyCompare(p + 2.0, hpRatio_ + 2.0)) return;
+    const bool snap = p < 0.0 || hpRatio_ < 0.0 || ui_theme::reduceMotion;
+    if (p < hpRatio_) trailHold_ = 0.25;
     hpRatio_ = p;
-    update();
+    if (snap) snapToTarget();
+    wake();
+}
+
+void Crosshair::kick() {
+    if (ui_theme::reduceMotion || !isVisible()) return;
+    spread_ = 1.0;
+    wake();
+}
+
+void Crosshair::snapToTarget() {
+    hpShown_ = hpTrail_ = hpRatio_;
+    trailHold_ = 0.0;
+    spread_ = 0.0;
+}
+
+bool Crosshair::advance(qreal dt) {
+    bool active = approach(hpShown_, hpRatio_, dt, 0.07);
+    active |= approach(spread_, 0.0, dt, 0.11);
+    if (hpTrail_ <= hpShown_) {
+        hpTrail_ = hpShown_;
+    } else if (trailHold_ > 0.0) {
+        trailHold_ -= dt;
+        active = true;
+    } else {
+        active |= approach(hpTrail_, hpRatio_, dt, 0.22);
+    }
+    return active;
 }
 
 void Crosshair::paintEvent(QPaintEvent *) {
@@ -130,7 +205,7 @@ void Crosshair::paintEvent(QPaintEvent *) {
     const QPointF center(width() / 2.0, height() / 2.0);
     const qreal side = qMin(width(), height());
     const qreal arm = side * 0.13;
-    const qreal gap = side * 0.045;
+    const qreal gap = side * (0.045 + 0.05 * spread_);
 
     painter.setPen(QPen(QColor(242, 247, 252, 170), 1.6));
     painter.drawLine(QPointF(center.x() - gap - arm, center.y()), QPointF(center.x() - gap, center.y()));
@@ -143,8 +218,8 @@ void Crosshair::paintEvent(QPaintEvent *) {
     painter.drawEllipse(center, 2.2, 2.2);
 
     const qreal arcR = side * 0.36;
-    drawGaugeArc(painter, center, arcR, qMax(3.0, side * 0.024), false, hpRatio_,
-                 hpRatio_ < 0.30 ? ui_theme::kWarn : ui_theme::kGreen);
+    drawGaugeArc(painter, center, arcR, qMax(3.0, side * 0.024), false, hpShown_,
+                 hpRatio_ < 0.30 ? ui_theme::kWarn : ui_theme::kGreen, 2.0, hpTrail_, QColor(255, 255, 255, 205));
 
     // 顶部与底部悍匠齿轮微刻度
     painter.setPen(QPen(QColor(232, 163, 61, 95), 1.3));
@@ -157,17 +232,72 @@ void Crosshair::paintEvent(QPaintEvent *) {
 
 // ---------------- AimReadout ----------------
 
-AimReadout::AimReadout(QWidget *parent) : QWidget(parent) {
+static constexpr qreal kHeatWarnRatio = 0.78;
+static constexpr qreal kDamageSeconds = 0.9;
+
+AimReadout::AimReadout(QWidget *parent) : MotionWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 }
 
-void AimReadout::setData(const QString &ammo, const QString &heat, qreal heatRatio) {
-    if (ammo_ == ammo && heat_ == heat && qFuzzyCompare(heatRatio_ + 2.0, heatRatio + 2.0)) return;
+void AimReadout::setData(const QString &ammo, const QString &heat, qreal heatRatio, qreal cooldownRatio, bool lowAmmo) {
+    if (ammo_ == ammo && heat_ == heat && lowAmmo_ == lowAmmo && qFuzzyCompare(heatRatio_ + 2.0, heatRatio + 2.0)
+        && qFuzzyCompare(cooldownRatio_ + 2.0, cooldownRatio + 2.0)) return;
+    const bool snap = heatRatio < 0.0 || heatRatio_ < 0.0 || ui_theme::reduceMotion;
+    if (lowAmmo && !lowAmmo_ && !ui_theme::reduceMotion) lowAmmoFlash_ = 3.0;
+    if (!lowAmmo) lowAmmoFlash_ = 0.0;
     ammo_ = ammo;
     heat_ = heat;
     heatRatio_ = heatRatio;
-    update();
+    cooldownRatio_ = cooldownRatio;
+    lowAmmo_ = lowAmmo;
+    if (snap) heatShown_ = heatRatio_;
+    wake();
+}
+
+void AimReadout::kick() {
+    if (ui_theme::reduceMotion || !isVisible()) return;
+    recoil_ = 1.0;
+    wake();
+}
+
+void AimReadout::showDamage(int amount) {
+    if (amount <= 0 || ui_theme::reduceMotion || !isVisible()) return;
+    // 短时间内的连击合并，不堆叠到控件边界之外。
+    if (damageAge_ < 0.25) damage_ += amount;
+    else damage_ = amount;
+    damageAge_ = 0.0;
+    wake();
+}
+
+void AimReadout::snapToTarget() {
+    heatShown_ = heatRatio_;
+    recoil_ = 0.0;
+    lowAmmoFlash_ = 0.0;
+    damage_ = 0;
+    pulsePhase_ = 0.0;
+}
+
+bool AimReadout::advance(qreal dt) {
+    bool active = approach(heatShown_, heatRatio_, dt, heatRatio_ > heatShown_ ? 0.045 : 0.09);
+    active |= approach(recoil_, 0.0, dt, 0.09);
+    const bool pulsing = heatRatio_ > kHeatWarnRatio && !ui_theme::reduceMotion;
+    if (pulsing) {
+        const qreal level = qBound(0.0, (heatRatio_ - kHeatWarnRatio) / (1.0 - kHeatWarnRatio), 1.0);
+        pulsePhase_ = std::fmod(pulsePhase_ + dt * 2.0 * M_PI * (1.2 + 1.4 * level), 2.0 * M_PI);
+        active = true;
+    } else {
+        pulsePhase_ = 0.0;
+    }
+    if (lowAmmoFlash_ > 0.0) {
+        lowAmmoFlash_ = qMax(0.0, lowAmmoFlash_ - dt);
+        active = true;
+    }
+    if (damage_ > 0) {
+        damageAge_ += dt;
+        if (damageAge_ >= kDamageSeconds) damage_ = 0;
+    }
+    return active || damage_ > 0;
 }
 
 void AimReadout::setMetrics(qreal scale, int crosshairSide) {
@@ -181,9 +311,14 @@ void AimReadout::paintEvent(QPaintEvent *) {
     p.setRenderHint(QPainter::Antialiasing);
     const QPointF center(width() * 0.5, height() * 0.5);
     const qreal arcR = crosshairSide_ * 0.36;
-    const bool hot = heatRatio_ > 0.78;
+    const bool hot = heatRatio_ > kHeatWarnRatio;
     const QColor heatColor = hot ? ui_theme::kWarn : heatRatio_ > 0.50 ? ui_theme::kGoldLight : ui_theme::kCyan;
-    drawGaugeArc(p, center, arcR, qMax(3.0, crosshairSide_ * 0.024), true, heatRatio_, heatColor, 0.78);
+    const qreal pulse = 0.5 - 0.5 * std::cos(pulsePhase_);
+    const QColor arcColor = hot ? heatColor.lighter(100 + qRound(45.0 * pulse)) : heatColor;
+    QColor cooling = arcColor;
+    cooling.setAlpha(125);
+    drawGaugeArc(p, center, arcR, qMax(3.0, crosshairSide_ * 0.024) * (1.0 + 0.35 * pulse), true,
+                 qMax(0.0, heatShown_ - cooldownRatio_), arcColor, kHeatWarnRatio, heatShown_, cooling);
 
     QFont font = p.font();
     font.setPixelSize(qMax(15, qRound(20.0 * scale_)));
@@ -215,8 +350,23 @@ void AimReadout::paintEvent(QPaintEvent *) {
     else drawShape(flamePath(heatIcon.adjusted(icon * 0.1, 0, -icon * 0.1, 0)), heatColor);
 
     const QRectF ammoIcon(center.x() + offset, iconY, icon * 0.8, icon);
-    drawShape(bulletPath(ammoIcon), ui_theme::kGoldLight);
-    drawValue(ammoIcon.right() + spacing, ammo_, ui_theme::kTextPrimary);
+    const qreal flash = 0.5 - 0.5 * std::cos(lowAmmoFlash_ * 2.0 * M_PI * 1.5);
+    const QColor ammoColor = lowAmmo_ ? ui_theme::kWarn : ui_theme::kGoldLight;
+    p.setOpacity(1.0 - 0.7 * flash);
+    drawShape(bulletPath(ammoIcon.translated(0, icon * 0.38 * recoil_)), ammoColor);
+    p.setOpacity(1.0);
+    drawValue(ammoIcon.right() + spacing, ammo_, lowAmmo_ ? ui_theme::kWarn : ui_theme::kTextPrimary);
+
+    if (damage_ > 0) {
+        const qreal t = damageAge_ / kDamageSeconds;
+        const qreal rise = (1.0 - (1.0 - t) * (1.0 - t)) * arcR * 0.45;
+        p.setOpacity(t < 0.6 ? 1.0 : (1.0 - t) / 0.4);
+        QPainterPath path;
+        const qreal y = qMax(digitH + 2.0, center.y() - arcR * 0.72 - rise);
+        path.addText(QPointF(center.x() + arcR * 0.86, y), font, QStringLiteral("-%1").arg(damage_));
+        drawShape(path, ui_theme::kWarn);
+    }
+    p.setOpacity(1.0);
 }
 
 // ---------------- HudCard (Liquid Glass) ----------------
@@ -325,6 +475,13 @@ void LargeSkewedHealthBar::setHealth(const QString &hpText, qreal ratio, bool va
         return;
     }
     if (qFuzzyCompare(clamped + 1.0, target_ + 1.0)) {
+        update();
+        return;
+    }
+    if (ui_theme::reduceMotion) {
+        valueAnim_->stop();
+        trailAnim_->stop();
+        target_ = current_ = trail_ = clamped;
         update();
         return;
     }
@@ -654,6 +811,13 @@ void TacticalBar::setRatio(qreal ratio) {
         return;
     }
     if (qFuzzyCompare(clamped + 1.0, target_ + 1.0)) return;
+    if (ui_theme::reduceMotion) {
+        valueAnim_->stop();
+        trailAnim_->stop();
+        target_ = current_ = trail_ = clamped;
+        update();
+        return;
+    }
     const qreal prev = current_;
     target_ = clamped;
 
@@ -843,7 +1007,7 @@ VignetteOverlay::VignetteOverlay(QWidget *parent) : QWidget(parent) {
             hitFlash_ = qMax(0.0, hitFlash_ - 0.08);
             active = true;
         }
-        if (lowHpIntensity_ > 0.01) {
+        if (lowHpIntensity_ > 0.01 && !ui_theme::reduceMotion) {
             phase_ += 0.14;
             if (phase_ > 628.318) phase_ -= 628.318;
             active = true;
@@ -855,9 +1019,9 @@ VignetteOverlay::VignetteOverlay(QWidget *parent) : QWidget(parent) {
 
 void VignetteOverlay::setLowHealthRatio(qreal hpRatio) {
     const qreal next = (hpRatio >= 0.0 && hpRatio < 0.30) ? qBound(0.15, (0.30 - hpRatio) / 0.30, 1.0) : 0.0;
+    if (next > 0.01 && !ui_theme::reduceMotion && !animTimer_->isActive()) animTimer_->start();
     if (qFuzzyCompare(next + 1.0, lowHpIntensity_ + 1.0)) return;
     lowHpIntensity_ = next;
-    if (lowHpIntensity_ > 0.01 && !animTimer_->isActive()) animTimer_->start();
     update();
 }
 
@@ -868,7 +1032,7 @@ void VignetteOverlay::triggerHitFlash() {
 }
 
 void VignetteOverlay::paintEvent(QPaintEvent *) {
-    const qreal pulse = lowHpIntensity_ > 0.01 ? lowHpIntensity_ * (0.55 + 0.45 * std::sin(phase_)) : 0.0;
+    const qreal pulse = lowHpIntensity_ * (ui_theme::reduceMotion ? 0.55 : 0.55 + 0.45 * std::sin(phase_));
     const qreal strength = qMax(pulse * 0.65, hitFlash_ * 0.90);
     if (strength <= 0.01) return;
 
@@ -908,7 +1072,7 @@ ModuleStrip::ModuleStrip(QWidget *parent) : QWidget(parent) {
         bool hasFault = false;
         for (int s : states_) if (s == 0) hasFault = true;
         if (!hasFault) return;
-        blinkOn_ = !blinkOn_;
+        blinkOn_ = ui_theme::reduceMotion || !blinkOn_;
         update();
     });
     blinkTimer_->start();

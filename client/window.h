@@ -115,6 +115,7 @@ private:
     uint64_t transportEpoch_ = 0;
     bool transportConnected_ = false;
     uint64_t connectionEpoch_ = 0;
+    MessageRecord ownStaticStatus_;
     QWidget *mapDock_ = nullptr, *videoDock_ = nullptr, *detailsDock_ = nullptr, *roleDock_ = nullptr;
     QWidget *allyModule_ = nullptr, *eventsModule_ = nullptr, *analysisModule_ = nullptr;
     QLabel *roleInfo_ = nullptr;
@@ -212,6 +213,8 @@ private:
     };
     std::map<int, ActiveBuff> ownBuffs_;
     int lastSelfHp_ = -1;
+    uint64_t previousRoundDynamicCount_ = 0;
+    int lastAmmo_ = -1;
     bool wasDead_ = false;
     bool lowHpAlerted_ = false;
     int lastRuneStatus_ = -1;

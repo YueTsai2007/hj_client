@@ -16,6 +16,7 @@
 #include <QImage>
 #include <QListWidget>
 #include <QMetaObject>
+#include <QThread>
 #include <QPointer>
 #include <QStackedWidget>
 #include <QJsonDocument>
@@ -97,7 +98,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         std::lock_guard<std::mutex> lock(self->recordsMutex_);
         self->transportConnected_ = connected;
         const auto epoch = ++self->transportEpoch_;
-        QMetaObject::invokeMethod(self, [self, connected, epoch] {
+        QMetaObject::invokeMethod(self, [guard = self, connected, epoch] {
+            auto *self = guard.data();
             if (!self) return;
             {
                 std::lock_guard<std::mutex> lock(self->recordsMutex_);
@@ -118,7 +120,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->observedOutpostMax_ = 0;
             self->currentStage_ = -1;
             self->currentRound_ = -1;
+            self->previousRoundDynamicCount_ = 0;
             self->lastSelfHp_ = -1;
+            self->lastAmmo_ = -1;
+            self->ownStaticStatus_ = {};
             self->wasDead_ = false;
             self->lowHpAlerted_ = false;
             self->lastRuneStatus_ = -1;
@@ -157,7 +162,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         if (!self) return;
         const auto data = *msg;
         const auto record = takeRecord("GameStatus");
-        QMetaObject::invokeMethod(self, [self, data, record] {
+        const auto dynamicCount = self->latestRecord("RobotDynamicStatus").count;
+        QMetaObject::invokeMethod(self, [self, data, record, dynamicCount] {
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GameStatus")) return;
             const auto &fields = record.fields;
             self->scoreRed_->setText(fieldValue(fields, "redScore")); self->scoreBlue_->setText(fieldValue(fields, "blueScore"));
@@ -168,6 +174,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 self->observedRobotMax_.fill(0);
                 self->observedBaseMax_ = 0;
                 self->observedOutpostMax_ = 0;
+                self->previousRoundDynamicCount_ = dynamicCount;
+                self->lastAmmo_ = -1;
+                self->lastSelfHp_ = -1;
+                self->ownStaticStatus_ = {};
             }
             if (stageVal >= 0) self->currentStage_ = stageVal;
             if (roundVal > 0) self->currentRound_ = roundVal;
@@ -232,6 +242,9 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         QMetaObject::invokeMethod(self, [self, data, record] {
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RobotStaticStatus") || self->ownSide_ < 0) return;
             const auto &fields = record.fields;
+            // 同一主题会轮流上报多台机器人，不能用最后一台的冷却参数。
+            if (!fields.contains("robotId") || data.robot_id == self->number_ + self->ownSide_ * 100u)
+                self->ownStaticStatus_ = record;
             if (!fields.contains("robotId")) return;
             const int ids[] = {1, 3, 4, 7};
             const int side = data.robot_id >= 100 ? 1 : 0;
@@ -609,6 +622,7 @@ void Window::addEvent(const QString &text, bool topBanner, const QString &banner
 }
 
 void Window::updateVideo() {
+    Q_ASSERT(QThread::currentThread() == thread());
     if (!video_ || !video_->running()) {
         if (frameAge_.isValid() || !latestVideoFrame_.isNull()) {
             frameAge_.invalidate();

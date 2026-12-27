@@ -15,6 +15,9 @@
 
 namespace ui_theme {
 
+// “减少动画”开关：开启后数值直接到位，不脉动、不后坐、不闪烁
+inline bool reduceMotion = false;
+
 // 悍匠（HanJiang）战术科技 × 液态玻璃色板
 inline const QColor kBgDeep("#05090f");
 inline const QColor kGlassDark(8, 14, 24, 148);
