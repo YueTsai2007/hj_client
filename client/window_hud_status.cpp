@@ -227,7 +227,9 @@ void Window::updateCombatHud() {
     hudRightScore_->setText(blue ? scoreRed_->text() : scoreBlue_->text());
 
     // 本机战备与血量（全部走新鲜度校验，无 RobotStaticStatus 时回退到已观测上限）
-    const auto dynamic = freshFields("RobotDynamicStatus");
+    // 换局后等首个新包建立基准，避免旧缓存触发受击和开火。
+    const auto dynamic = latestRecord("RobotDynamicStatus").count > previousRoundDynamicCount_
+        ? freshFields("RobotDynamicStatus") : QJsonObject{};
     const auto staticSt = freshFields("RobotStaticStatus");
     const auto hp = number(dynamic, "currentHealth", QStringLiteral("--"));
     int maxHp = 0;

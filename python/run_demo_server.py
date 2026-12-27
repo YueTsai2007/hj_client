@@ -84,6 +84,13 @@ def main():
         parser.error(f"示例缺少消息：{', '.join(missing)}")
     print(f"模拟服务器 {args.host}:{args.port}，已装载 {len(downlink)} 种下行消息", flush=True)
 
+    if args.combat:
+        dynamic = {**samples["RobotDynamicStatus"], **OVERRIDES["RobotDynamicStatus"]}
+        units = {**samples["GlobalUnitStatus"], **OVERRIDES["GlobalUnitStatus"]}
+        units["robot_health"] = units["robot_health"].copy()
+        units["robot_bullets"] = units["robot_bullets"].copy()
+        own_index = 1  # 演示客户端使用红方 3 号
+
     with Server(args.host, args.port) as server:
         tick = 0
         while True:
@@ -99,7 +106,7 @@ def main():
                                                     y=y, z=0, yaw=0))
                         continue
                     sample = {**samples[topic], **OVERRIDES.get(topic, {})}
-                    if args.combat and topic == "RobotDynamicStatus":
+                    if args.combat and topic in ("RobotDynamicStatus", "GlobalUnitStatus"):
                         continue
                     if topic == "RobotStaticStatus":
                         if args.combat:
@@ -115,10 +122,13 @@ def main():
             if not args.combat:
                 time.sleep(1)
                 continue
-            dynamic = {**samples["RobotDynamicStatus"], **OVERRIDES["RobotDynamicStatus"]}
             for _ in range(10):
                 if server.subscribed_client_count:
-                    server.send("RobotDynamicStatus", {**dynamic, **combat_status(time.monotonic())})
+                    dynamic.update(combat_status(time.monotonic()))
+                    units["robot_health"][own_index] = dynamic["current_health"]
+                    units["robot_bullets"][own_index] = dynamic["remaining_ammo"]
+                    server.send("RobotDynamicStatus", dynamic)
+                    server.send("GlobalUnitStatus", units)
                 time.sleep(.1)
 
 

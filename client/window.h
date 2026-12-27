@@ -213,6 +213,7 @@ private:
     };
     std::map<int, ActiveBuff> ownBuffs_;
     int lastSelfHp_ = -1;
+    uint64_t previousRoundDynamicCount_ = 0;
     int lastAmmo_ = -1;
     bool wasDead_ = false;
     bool lowHpAlerted_ = false;

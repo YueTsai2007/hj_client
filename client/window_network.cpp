@@ -120,6 +120,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->observedOutpostMax_ = 0;
             self->currentStage_ = -1;
             self->currentRound_ = -1;
+            self->previousRoundDynamicCount_ = 0;
             self->lastSelfHp_ = -1;
             self->lastAmmo_ = -1;
             self->ownStaticStatus_ = {};
@@ -161,7 +162,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         if (!self) return;
         const auto data = *msg;
         const auto record = takeRecord("GameStatus");
-        QMetaObject::invokeMethod(self, [self, data, record] {
+        const auto dynamicCount = self->latestRecord("RobotDynamicStatus").count;
+        QMetaObject::invokeMethod(self, [self, data, record, dynamicCount] {
             if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GameStatus")) return;
             const auto &fields = record.fields;
             self->scoreRed_->setText(fieldValue(fields, "redScore")); self->scoreBlue_->setText(fieldValue(fields, "blueScore"));
@@ -172,6 +174,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 self->observedRobotMax_.fill(0);
                 self->observedBaseMax_ = 0;
                 self->observedOutpostMax_ = 0;
+                self->previousRoundDynamicCount_ = dynamicCount;
                 self->lastAmmo_ = -1;
                 self->lastSelfHp_ = -1;
                 self->ownStaticStatus_ = {};
