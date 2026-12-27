@@ -30,3 +30,10 @@
 *.swp
 *.swo
 *~
+
+# Local caches, patches and backups
+.npm-*/
+*.patch
+*.bak
+__pycache__/
+*.pyc

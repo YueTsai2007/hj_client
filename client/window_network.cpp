@@ -17,7 +17,6 @@
 #include <QListWidget>
 #include <QMetaObject>
 #include <QThread>
-#include <QPointer>
 #include <QStackedWidget>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -54,8 +53,7 @@ QString stageText(const QJsonObject &fields) {
 void Window::start(const QString &host, quint16 port, const QString &id, quint16 videoPort) {
     bool idOk = false;
     const uint clientId = id.toUInt(&idOk);
-    if (idOk && (clientId == 1 || clientId == 3 || clientId == 4 || clientId == 5 || clientId == 6 || clientId == 7)) ownSide_ = 0;
-    if (idOk && (clientId == 101 || clientId == 103 || clientId == 104 || clientId == 105 || clientId == 106 || clientId == 107)) ownSide_ = 1;
+    if (idOk && clientId > 0 && clientId < 200) ownSide_ = clientId >= 100 ? 1 : 0;
     if (auto *allyPanel = findChild<GoldFrame *>("allyPanel")) allyPanel->setAccent(QColor(teamColor(true, ownSide_)));
     if (auto *enemyPanel = findChild<GoldFrame *>("enemyPanel")) enemyPanel->setAccent(QColor(teamColor(false, ownSide_)));
     showHealthPlaceholder(QStringLiteral("等待数据"));
@@ -67,7 +65,8 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     opt.subscribeAllDownlink = true;
     opt.logMessages = false;
     client_ = std::make_unique<rm2027::Client>(opt);
-    QPointer<Window> self(this);
+    Window *self = this;
+    const auto alive = alive_;
     // The backend invokes onRaw and then the typed dispatcher synchronously on
     // the receiving thread. Keep the exact raw snapshot for that dispatch.
     struct RawContext {
@@ -79,28 +78,27 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         static thread_local RawContext context;
         return context;
     };
-    client_->onRaw([self, rawContext](const std::string &topic, const std::string &payload) {
+    client_->onRaw([self, alive, rawContext](const std::string &topic, const std::string &payload) {
         auto &context = rawContext();
         context = {};
-        if (self)
-            context = {self.data(), topic, self->recordRaw(topic, payload)};
+        if (alive && alive->load(std::memory_order_acquire))
+            context = {self, topic, self->recordRaw(topic, payload)};
     });
     const auto takeRecord = [self, rawContext](const char *topic) {
         auto &context = rawContext();
-        if (context.owner != self.data() || context.topic != topic)
+        if (context.owner != self || context.topic != topic)
             return MessageRecord{};
         return std::exchange(context, RawContext{}).record;
     };
     // Unhandled typed messages have already been recorded by onRaw.
     client_->onAny([rawContext](std::unique_ptr<rm2027::Message>) { rawContext() = {}; });
     client_->onConnectionChanged([self](bool connected) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         std::lock_guard<std::mutex> lock(self->recordsMutex_);
         self->transportConnected_ = connected;
         const auto epoch = ++self->transportEpoch_;
-        QMetaObject::invokeMethod(self, [guard = self, connected, epoch] {
-            auto *self = guard.data();
-            if (!self) return;
+        QMetaObject::invokeMethod(self, [self, connected, epoch] {
+            if (!self->isAlive()) return;
             {
                 std::lock_guard<std::mutex> lock(self->recordsMutex_);
                 if (self->transportEpoch_ != epoch) return;
@@ -113,71 +111,37 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             self->connection_->style()->polish(self->connection_);
             const QString status = connected ? QStringLiteral("等待当前连接更新") : QStringLiteral("连接断开");
             self->dataStatus_->setText(connected ? QStringLiteral("等待比赛首包") : QStringLiteral("连接断开，等待新数据"));
-            self->maxHealthAt_.fill(-1);
-            self->maxHealth_.fill(0);
-            self->observedRobotMax_.fill(0);
-            self->observedBaseMax_ = 0;
-            self->observedOutpostMax_ = 0;
-            self->currentStage_ = -1;
-            self->currentRound_ = -1;
-            self->previousRoundDynamicCount_ = 0;
-            self->lastSelfHp_ = -1;
-            self->lastAmmo_ = -1;
-            self->ownStaticStatus_ = {};
-            self->wasDead_ = false;
-            self->lowHpAlerted_ = false;
-            self->lastRuneStatus_ = -1;
-            self->lastDartOpen_ = -1;
-            self->lastModuleStates_.fill(-1);
-            self->ownBuffs_.clear();
-            if (self->deathOverlay_) self->deathOverlay_->setState({});
-            if (self->eventAlert_) self->eventAlert_->clear();
-            self->syncOverlayVisibility();
-            self->health_.clear();
+            self->resetMatchState(true);
             self->scoreRed_->setText("--");
             self->scoreBlue_->setText("--");
             self->clock_->setText("--:--");
             self->round_->setText(status);
             self->setBaseHealth(self->baseRed_, self->baseRedBar_, QStringLiteral("--"));
             self->setBaseHealth(self->baseBlue_, self->baseBlueBar_, QStringLiteral("--"));
-            self->lastStage_.clear();
             self->damage_->setText(QStringLiteral("累计伤害　") + status);
             self->economy_->setText(QStringLiteral("经济数据　") + status);
             self->showHealthPlaceholder(status);
             self->position_->setText(QStringLiteral("机器人坐标：") + status);
             self->radar_->setText(QStringLiteral("雷达坐标：") + status);
-            self->gameAge_.invalidate();
-            self->unitAge_.invalidate();
-            self->economyAge_.invalidate();
-            self->map_->clearRobotPositions();
-            if (self->mapHud_) self->mapHud_->clearRobotPositions();
-            self->positionAge_.invalidate();
-            self->radarAge_.invalidate();
-            self->lastSelfHp_ = -1;
             self->refreshSummary();
             self->updateAlert();
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::GameStatus>([self, takeRecord](std::unique_ptr<rm2027::GameStatus> msg) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto data = *msg;
         const auto record = takeRecord("GameStatus");
         const auto dynamicCount = self->latestRecord("RobotDynamicStatus").count;
         QMetaObject::invokeMethod(self, [self, data, record, dynamicCount] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GameStatus")) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GameStatus")) return;
             const auto &fields = record.fields;
             self->scoreRed_->setText(fieldValue(fields, "redScore")); self->scoreBlue_->setText(fieldValue(fields, "blueScore"));
             const int stageVal = fields.contains("currentStage") ? fields.value("currentStage").toInt(-1) : -1;
             const int roundVal = fields.contains("currentRound") ? fields.value("currentRound").toInt(-1) : -1;
             if ((stageVal >= 0 && stageVal <= 3 && self->currentStage_ >= 4) ||
                 (roundVal > 0 && self->currentRound_ > 0 && roundVal != self->currentRound_)) {
-                self->observedRobotMax_.fill(0);
-                self->observedBaseMax_ = 0;
-                self->observedOutpostMax_ = 0;
+                self->resetMatchState(false);
                 self->previousRoundDynamicCount_ = dynamicCount;
-                self->lastAmmo_ = -1;
-                self->lastSelfHp_ = -1;
-                self->ownStaticStatus_ = {};
             }
             if (stageVal >= 0) self->currentStage_ = stageVal;
             if (roundVal > 0) self->currentRound_ = roundVal;
@@ -195,11 +159,11 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::GlobalUnitStatus>([self, takeRecord](std::unique_ptr<rm2027::GlobalUnitStatus> msg) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto data = *msg;
         const auto record = takeRecord("GlobalUnitStatus");
         QMetaObject::invokeMethod(self, [self, data, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalUnitStatus")) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalUnitStatus")) return;
             const auto &fields = record.fields;
             if (self->ownSide_ >= 0) {
                 const QString allyText = fieldValue(fields, "baseHealth");
@@ -231,16 +195,16 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::GlobalLogisticsStatus>([self, takeRecord](std::unique_ptr<rm2027::GlobalLogisticsStatus>) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto record = takeRecord("GlobalLogisticsStatus");
-        QMetaObject::invokeMethod(self, [self, record] { if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalLogisticsStatus")) return; const auto &fields = record.fields; self->economy_->setText(QStringLiteral("剩余经济 %1　/　科技等级 %2").arg(fieldValue(fields, "remainingEconomy"), fieldValue(fields, "techLevel"))); self->economyAge_.restart(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(self, [self, record] { if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("GlobalLogisticsStatus")) return; const auto &fields = record.fields; self->economy_->setText(QStringLiteral("剩余经济 %1　/　科技等级 %2").arg(fieldValue(fields, "remainingEconomy"), fieldValue(fields, "techLevel"))); self->economyAge_.restart(); }, Qt::QueuedConnection);
     });
     client_->on<rm2027::RobotStaticStatus>([self, takeRecord](std::unique_ptr<rm2027::RobotStaticStatus> msg) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto data = *msg;
         const auto record = takeRecord("RobotStaticStatus");
         QMetaObject::invokeMethod(self, [self, data, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RobotStaticStatus") || self->ownSide_ < 0) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RobotStaticStatus") || self->ownSide_ < 0) return;
             const auto &fields = record.fields;
             // 同一主题会轮流上报多台机器人，不能用最后一台的冷却参数。
             if (!fields.contains("robotId") || data.robot_id == self->number_ + self->ownSide_ * 100u)
@@ -260,10 +224,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::Event>([self, takeRecord](std::unique_ptr<rm2027::Event>) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto record = takeRecord("Event");
         QMetaObject::invokeMethod(self, [self, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty()) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty()) return;
             const auto &fields = record.fields;
             const int eventId = fields.value(QStringLiteral("eventId")).toInt(-1);
             const QString param = fieldValue(fields, "param");
@@ -275,10 +239,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::RobotPosition>([self, takeRecord](std::unique_ptr<rm2027::RobotPosition>) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto record = takeRecord("RobotPosition");
         QMetaObject::invokeMethod(self, [self, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RobotPosition")) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RobotPosition")) return;
             const auto &fields = record.fields;
             self->position_->setText(QStringLiteral("机器人 %1：X %2　Y %3　Z %4　朝向 %5（原始值）")
                 .arg(fieldValue(fields, "robotId"), fieldValue(fields, "x"), fieldValue(fields, "y"), fieldValue(fields, "z"), fieldValue(fields, "yaw")));
@@ -286,26 +250,22 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             if (self->connected_ &&
                 fields.value("robotId").isDouble() && fields.value("x").isDouble() && fields.value("y").isDouble()) {
                 // 协议 0x0203：坐标为米，原点在红方补给站一角，X 向蓝方（场地 28m×15m）。
-                // demo 服务器直接发 0~1 归一化值，这里按量级自动判断。
-                qreal x = fields.value("x").toDouble();
-                qreal y = fields.value("y").toDouble();
-                if (x > 1.5 || y > 1.5) { x = field::normX(x); y = field::normY(y); }
-                if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+                qreal x = 0, y = 0;
+                if (field::toNormalized(fields.value("x").toDouble(), fields.value("y").toDouble(), &x, &y)) {
                     const uint robotId = static_cast<uint>(fields.value("robotId").toDouble());
                     const QPointF pos(x, y);
                     const qreal yaw = fields.value("yaw").isDouble() ? fields.value("yaw").toDouble() : qQNaN();
-                    self->map_->setRobotPosition(robotId, pos, yaw);
-                    if (self->mapHud_) self->mapHud_->setRobotPosition(robotId, pos, yaw);
+                    self->forEachMap([&](Map *map) { map->setRobotPosition(robotId, pos, yaw); });
                 }
             }
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::RadarInfoToClient>([self, takeRecord](std::unique_ptr<rm2027::RadarInfoToClient> msg) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto data = *msg;
         const auto record = takeRecord("RadarInfoToClient");
         QMetaObject::invokeMethod(self, [self, data, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RadarInfoToClient")) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("RadarInfoToClient")) return;
             const auto &fields = record.fields;
             if (data.radar_single_robot_info.size() != 8) {
                 self->radar_->setText(QStringLiteral("雷达数据长度异常：%1（预期 8）").arg(data.radar_single_robot_info.size()));
@@ -336,8 +296,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                         const bool isEnemy = i < 4;
                         const int targetSide = isEnemy ? (1 - self->ownSide_) : self->ownSide_;
                         const uint rid = static_cast<uint>(ids[i % 4] + targetSide * 100);
-                        self->map_->setRobotPosition(rid, QPointF(rx, ry));
-                        if (self->mapHud_) self->mapHud_->setRobotPosition(rid, QPointF(rx, ry));
+                        self->forEachMap([&](Map *map) { map->setRobotPosition(rid, QPointF(rx, ry)); });
                     }
                 }
             }
@@ -346,11 +305,11 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::Buff>([self, takeRecord](std::unique_ptr<rm2027::Buff> msg) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto data = *msg;
         const auto record = takeRecord("Buff");
         QMetaObject::invokeMethod(self, [self, data, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("Buff")) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty() || monotonicMs() - record.receivedTick > self->dataTimeoutMs("Buff")) return;
             const uint ownId = self->number_ > 0 && self->ownSide_ >= 0
                 ? self->number_ + static_cast<uint>(self->ownSide_) * 100u
                 : 0u;
@@ -372,10 +331,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
         }, Qt::QueuedConnection);
     });
     client_->on<rm2027::PenaltyInfo>([self, takeRecord](std::unique_ptr<rm2027::PenaltyInfo>) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         const auto record = takeRecord("PenaltyInfo");
         QMetaObject::invokeMethod(self, [self, record] {
-            if (!self || !self->isCurrent(record) || !record.error.empty()) return;
+            if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty()) return;
             const auto &fields = record.fields;
             const int typeId = fields.value(QStringLiteral("penaltyType")).toInt(-1);
             QString typeName;
@@ -398,10 +357,10 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
     rm2027::VideoReceiverOptions videoOptions; videoOptions.port = videoPort;
     video_ = std::make_unique<rm2027::VideoReceiver>(videoOptions);
     video_->setFrameHandler([self](const rm2027::VideoFrame &) {
-        if (!self) return;
+        if (!self->isAlive()) return;
         if (!self->videoPending_.exchange(true, std::memory_order_acq_rel)) {
             QMetaObject::invokeMethod(self, [self] {
-                if (!self) return;
+                if (!self->isAlive()) return;
                 self->videoPending_.store(false, std::memory_order_release);
                 self->updateVideo();
             }, Qt::QueuedConnection);
@@ -464,8 +423,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
             default: break;
             }
         } else {
-            if (v == 1) return QStringLiteral("己方完全控制");
-            if (v == 2) return QStringLiteral("敌方临时控制");
+            return p;
         }
         return p.isEmpty() ? QStringLiteral("状态变更") : p;
     };
@@ -520,14 +478,24 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         banner = false;
         text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("前哨阵地"), ownSide), ctrlLabel(cleanParam, false));
         break;
-    case 7:
+    case 7: {
         banner = false;
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("基地阵地"), ownSide), ctrlLabel(cleanParam, true));
+        const int v = cleanParam.toInt();
+        QString ctrl = cleanParam.isEmpty() ? QStringLiteral("状态变更") : cleanParam;
+        if (v == 1) ctrl = zoneName(false, QStringLiteral("完全控制"), ownSide);
+        else if (v == 2) ctrl = zoneName(true, QStringLiteral("临时控制"), ownSide);
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(false, QStringLiteral("基地阵地"), ownSide), ctrl);
         break;
-    case 8:
+    }
+    case 8: {
         banner = false;
-        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("基地阵地"), ownSide), ctrlLabel(cleanParam, true));
+        const int v = cleanParam.toInt();
+        QString ctrl = cleanParam.isEmpty() ? QStringLiteral("状态变更") : cleanParam;
+        if (v == 1) ctrl = zoneName(true, QStringLiteral("完全控制"), ownSide);
+        else if (v == 2) ctrl = zoneName(false, QStringLiteral("临时控制"), ownSide);
+        text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("基地阵地"), ownSide), ctrl);
         break;
+    }
     case 9:
         banner = true;
         bannerTag = QStringLiteral("飞镖");
@@ -717,14 +685,14 @@ Window::MessageRecord Window::recordRaw(const std::string &topic, const std::str
         stored = record;
     }
     // Only the raw callback updates counters, and UI refreshes are coalesced.
+    if (!isAlive()) return record;
     if (!refreshPending_.exchange(true, std::memory_order_acq_rel)) {
-        QPointer<Window> self(this);
-        QMetaObject::invokeMethod(this, [self] {
-            if (!self) return;
-            self->refreshPending_.store(false, std::memory_order_release);
-            self->markStale();
-            self->refreshSummary();
-            self->updateAlert();
+        QMetaObject::invokeMethod(this, [this] {
+            if (!isAlive()) return;
+            refreshPending_.store(false, std::memory_order_release);
+            markStale();
+            refreshSummary();
+            updateAlert();
         }, Qt::QueuedConnection);
     }
     return record;

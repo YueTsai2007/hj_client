@@ -64,11 +64,11 @@ public:
     explicit Crosshair(QWidget *parent = nullptr);
     void setHealthRatio(qreal hpRatio);
     void kick();
+    void snapToTarget() override;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     bool advance(qreal dt) override;
-    void snapToTarget() override;
 
 private:
     qreal hpRatio_ = -1.0;
@@ -87,11 +87,11 @@ public:
     void kick();
     void showDamage(int amount);
     void setMetrics(qreal scale, int crosshairSide);
+    void snapToTarget() override;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     bool advance(qreal dt) override;
-    void snapToTarget() override;
 
 private:
     int damage_ = 0;
@@ -222,6 +222,7 @@ public:
     explicit VignetteOverlay(QWidget *parent = nullptr);
     void setLowHealthRatio(qreal hpRatio);
     void triggerHitFlash();
+    void reset();
 
 protected:
     void paintEvent(QPaintEvent *event) override;

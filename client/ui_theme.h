@@ -142,29 +142,36 @@ inline QImage fastBlur(const QImage &input, int radius = 3, int passes = 2) {
                 b += qBlue(inC) - qBlue(outC);
             }
         }
-        // 垂直趟 + 末趟柔和鲜明度/提亮提升
-        for (int x = 0; x < w; ++x) {
-            int r = 0, g = 0, b = 0;
-            for (int i = -radius; i <= radius; ++i) {
-                const QRgb c = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, i, h - 1)))[x];
-                r += qRed(c); g += qGreen(c); b += qBlue(c);
+        // 垂直趟改为行主序累加，避免按列扫描造成缓存失效
+        std::vector<int> sumR(static_cast<size_t>(w), 0), sumG(static_cast<size_t>(w), 0), sumB(static_cast<size_t>(w), 0);
+        for (int i = -radius; i <= radius; ++i) {
+            const QRgb *src = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, i, h - 1)));
+            for (int x = 0; x < w; ++x) {
+                sumR[static_cast<size_t>(x)] += qRed(src[x]);
+                sumG[static_cast<size_t>(x)] += qGreen(src[x]);
+                sumB[static_cast<size_t>(x)] += qBlue(src[x]);
             }
-            for (int y = 0; y < h; ++y) {
-                int rr = r / div;
-                int gg = g / div;
-                int bb = b / div;
+        }
+        for (int y = 0; y < h; ++y) {
+            QRgb *dst = reinterpret_cast<QRgb *>(img.scanLine(y));
+            for (int x = 0; x < w; ++x) {
+                int rr = sumR[static_cast<size_t>(x)] / div;
+                int gg = sumG[static_cast<size_t>(x)] / div;
+                int bb = sumB[static_cast<size_t>(x)] / div;
                 if (finalPass) {
                     const int l = (rr * 77 + gg * 150 + bb * 29) >> 8;
                     rr = qBound(0, (l + ((rr - l) * 114) / 100) * 107 / 100, 255);
                     gg = qBound(0, (l + ((gg - l) * 114) / 100) * 107 / 100, 255);
                     bb = qBound(0, (l + ((bb - l) * 114) / 100) * 109 / 100, 255);
                 }
-                reinterpret_cast<QRgb *>(img.scanLine(y))[x] = qRgb(rr, gg, bb);
-                const QRgb outC = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, y - radius, h - 1)))[x];
-                const QRgb inC = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, y + radius + 1, h - 1)))[x];
-                r += qRed(inC) - qRed(outC);
-                g += qGreen(inC) - qGreen(outC);
-                b += qBlue(inC) - qBlue(outC);
+                dst[x] = qRgb(rr, gg, bb);
+            }
+            const QRgb *outC = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, y - radius, h - 1)));
+            const QRgb *inC = reinterpret_cast<const QRgb *>(tmp.constScanLine(qBound(0, y + radius + 1, h - 1)));
+            for (int x = 0; x < w; ++x) {
+                sumR[static_cast<size_t>(x)] += qRed(inC[x]) - qRed(outC[x]);
+                sumG[static_cast<size_t>(x)] += qGreen(inC[x]) - qGreen(outC[x]);
+                sumB[static_cast<size_t>(x)] += qBlue(inC[x]) - qBlue(outC[x]);
             }
         }
     }
@@ -268,7 +275,9 @@ inline void drawLiquidGlass(QPainter &p,
             if (innerRect.width() > 4.0 && innerRect.height() > 4.0) {
                 QPainterPath innerHole;
                 innerHole.addRoundedRect(innerRect, qMax(2.0, rimThick * 1.4), qMax(2.0, rimThick * 1.4));
-                QPainterPath rimBand = clip.subtracted(innerHole);
+                QPainterPath rimBand = clip;
+                rimBand.addPath(innerHole);
+                rimBand.setFillRule(Qt::OddEvenFill);
                 p.save();
                 p.setClipPath(rimBand, Qt::IntersectClip);
                 p.fillRect(r, QColor(235, 246, 255, 22));

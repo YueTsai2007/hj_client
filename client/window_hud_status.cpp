@@ -230,7 +230,6 @@ void Window::updateCombatHud() {
     // 换局后等首个新包建立基准，避免旧缓存触发受击和开火。
     const auto dynamic = latestRecord("RobotDynamicStatus").count > previousRoundDynamicCount_
         ? freshFields("RobotDynamicStatus") : QJsonObject{};
-    const auto staticSt = freshFields("RobotStaticStatus");
     const auto hp = number(dynamic, "currentHealth", QStringLiteral("--"));
     int maxHp = 0;
     if (ownSide_ >= 0) {
@@ -242,7 +241,10 @@ void Window::updateCombatHud() {
             }
         }
     }
-    const auto levelVal = staticSt.value(QStringLiteral("level"));
+    const bool ownStaticFresh = isCurrent(ownStaticStatus_) &&
+        monotonicMs() - ownStaticStatus_.receivedTick <= dataTimeoutMs("RobotStaticStatus");
+    const auto heatParams = ownStaticFresh ? ownStaticStatus_.fields : QJsonObject{};
+    const auto levelVal = heatParams.value(QStringLiteral("level"));
     if (hudSelfLevelLbl_) {
         hudSelfLevelLbl_->setText(levelVal.isDouble() && levelVal.toInt() > 0
             ? QStringLiteral("Lv.%1").arg(levelVal.toInt())
@@ -351,9 +353,6 @@ void Window::updateCombatHud() {
     qreal heatRatio = -1.0;
     const auto ammo = number(dynamic, "remainingAmmo", QStringLiteral("--"));
     const auto heatVal = dynamic.value(QStringLiteral("currentHeat"));
-    const bool ownStaticFresh = isCurrent(ownStaticStatus_) &&
-        monotonicMs() - ownStaticStatus_.receivedTick <= dataTimeoutMs("RobotStaticStatus");
-    const auto heatParams = ownStaticFresh ? ownStaticStatus_.fields : QJsonObject{};
     const auto maxHeatVal = heatParams.value(QStringLiteral("maxHeat"));
     const QString heatStr = heatVal.isDouble() ? QString::number(heatVal.toDouble(), 'f', 0) : QStringLiteral("--");
     const QString maxHeatStr = maxHeatVal.isDouble() ? QString::number(maxHeatVal.toInt()) : QStringLiteral("--");
@@ -385,7 +384,7 @@ void Window::updateCombatHud() {
 
     // 底盘缓冲能量
     const auto bufVal = dynamic.value(QStringLiteral("currentBufferEnergy"));
-    const auto maxBufVal = staticSt.value(QStringLiteral("maxBufferEnergy"));
+    const auto maxBufVal = heatParams.value(QStringLiteral("maxBufferEnergy"));
     const int maxBuf = maxBufVal.isDouble() && maxBufVal.toInt() > 0
         ? maxBufVal.toInt()
         : (bufVal.isDouble() && bufVal.toInt() <= 60 ? 60 : 0);
@@ -505,11 +504,13 @@ void Window::updateCombatHud() {
             bar->setAccent(rowAccent);
             bar->reset();
             value->setText(QStringLiteral("--"));
-            setHudLabelColor(name, ui_theme::kTextSecondary);
+            const bool selfRow = index < 4 && static_cast<int>(number_) == (index == 0 ? 1 : index == 1 ? 3 : index == 2 ? 4 : 7);
+            setHudLabelColor(name, selfRow ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
             setHudLabelColor(value, ui_theme::kTextPrimary);
             return;
         }
         const uint32_t hpVal = health_[idx];
+        const bool selfRow = index < 4 && static_cast<int>(number_) == (index == 0 ? 1 : index == 1 ? 3 : index == 2 ? 4 : 7);
         if (hpVal == 0) {
             bar->setAccent(rowAccent);
             bar->reset();
@@ -524,12 +525,12 @@ void Window::updateCombatHud() {
             const bool low = ratio <= 0.30;
             bar->setAccent(low ? ui_theme::kGoldLight : rowAccent);
             bar->setRatio(ratio);
-            setHudLabelColor(name, ui_theme::kTextSecondary);
+            setHudLabelColor(name, selfRow ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
             setHudLabelColor(value, low ? ui_theme::kGoldLight : ui_theme::kTextPrimary);
         } else {
             bar->setAccent(rowAccent);
             bar->reset();
-            setHudLabelColor(name, ui_theme::kTextSecondary);
+            setHudLabelColor(name, selfRow ? ui_theme::kGoldLight : ui_theme::kTextSecondary);
             setHudLabelColor(value, ui_theme::kTextPrimary);
         }
         value->setText(QString::number(hpVal));
@@ -543,8 +544,7 @@ void Window::updateCombatHud() {
     const uint ownId = number_ > 0 ? static_cast<uint>(number_ + (ownSide_ == 1 ? 100 : 0)) : 0;
     std::vector<uint32_t> effectiveMax(8, 0);
     for (size_t i = 0; i < 8; ++i) effectiveMax[i] = effectiveRobotMax(i);
-    for (auto *m : {map_, mapHud_})
-        if (m) m->setStatus(ownId, health_, effectiveMax);
+    forEachMap([&](Map *m) { m->setStatus(ownId, health_, effectiveMax); });
 
     if (hudLegend_) {
         const qint64 radarAge = dataAgeMs("RadarInfoToClient");

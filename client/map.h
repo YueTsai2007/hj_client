@@ -11,7 +11,7 @@ class Map : public QWidget {
 public:
     explicit Map(QWidget *parent = nullptr);
     void flip();
-    void setMirror(bool mirror) { mirror_ = mirror; update(); }   // 换边时整图镜像（含标记）
+    void setMirror(bool mirror);
     void setRobotPosition(uint id, QPointF position, qreal yaw = qQNaN());
     void clearRobotPositions();
     void expireRobotPositions();

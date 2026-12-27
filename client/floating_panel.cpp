@@ -128,17 +128,30 @@ FloatingPanel::FloatingPanel(const QString &title, QWidget *parent) : QFrame(par
 void FloatingPanel::showAnimated() {
     show();
     raise();
+    if (ui_theme::reduceMotion) {
+        if (fadeAnim_) fadeAnim_->stop();
+        setGraphicsEffect(nullptr);
+        return;
+    }
     auto *effect = qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect());
     if (!effect) {
         effect = new QGraphicsOpacityEffect(this);
         setGraphicsEffect(effect);
     }
-    auto *anim = new QPropertyAnimation(effect, "opacity", this);
-    anim->setDuration(160);
-    anim->setStartValue(0.0);
-    anim->setEndValue(1.0);
-    anim->setEasingCurve(QEasingCurve::OutCubic);
-    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    if (!fadeAnim_) {
+        fadeAnim_ = new QPropertyAnimation(effect, "opacity", this);
+        fadeAnim_->setDuration(160);
+        fadeAnim_->setEasingCurve(QEasingCurve::OutCubic);
+        connect(fadeAnim_, &QPropertyAnimation::finished, this, [this] {
+            setGraphicsEffect(nullptr);
+        });
+    } else {
+        fadeAnim_->stop();
+        fadeAnim_->setTargetObject(effect);
+    }
+    fadeAnim_->setStartValue(0.0);
+    fadeAnim_->setEndValue(1.0);
+    fadeAnim_->start();
 }
 
 void FloatingPanel::paintEvent(QPaintEvent *) {

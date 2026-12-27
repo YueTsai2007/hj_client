@@ -1,5 +1,6 @@
 #include "brand.h"
 #include "ui_theme.h"
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRadialGradient>
@@ -10,9 +11,13 @@ namespace brand {
 QPixmap logo(int size, qreal dpr) {
     static const QPixmap source(QStringLiteral(":/images/logo.png"));
     if (size <= 0 || source.isNull()) return {};
+    const qint64 key = (static_cast<qint64>(size) << 16) ^ qRound(dpr * 100.0);
+    static QHash<qint64, QPixmap> cache;
+    const auto it = cache.constFind(key);
+    if (it != cache.constEnd()) return *it;
     QPixmap scaled = source.scaled(QSize(size, size) * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     scaled.setDevicePixelRatio(dpr);
-    return scaled;
+    return cache.insert(key, scaled).value();
 }
 }
 
@@ -36,7 +41,7 @@ LogoBadge::LogoBadge(int size, QWidget *parent) : QWidget(parent), size_(size) {
     spinTimer_ = new QTimer(this);
     spinTimer_->setInterval(50);
     connect(spinTimer_, &QTimer::timeout, this, [this] {
-        if (!isVisible()) return;
+        if (!isVisible() || ui_theme::reduceMotion) return;
         angle_ += 0.6;
         if (angle_ >= 360.0) angle_ -= 360.0;
         update();

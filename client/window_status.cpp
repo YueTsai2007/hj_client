@@ -125,8 +125,7 @@ int Window::dataTimeoutMs(const char *topic) const {
 }
 
 void Window::markStale() {
-    map_->expireRobotPositions();
-    if (mapHud_) mapHud_->expireRobotPositions();
+    forEachMap([](Map *map) { map->expireRobotPositions(); });
 
     bool maxExpired = false;
     for (size_t i = 0; i < maxHealthAt_.size(); ++i) {
@@ -357,8 +356,12 @@ void Window::refreshSummary() {
                 states[i] = st;
                 color = st == 1 ? QStringLiteral("#5ce6a0") : ui_theme::kWarn.name();
             }
-            if (moduleDots_[i]) moduleDots_[i]->setText((states[i] == 0 ? QStringLiteral("▲") : QStringLiteral("●")) + moduleDots_[i]->text().mid(1));
-            if (moduleDots_[i]) moduleDots_[i]->setStyleSheet(QStringLiteral("color:%1;font-size:12px;").arg(color));
+            if (moduleDots_[i]) {
+                const QString text = (states[i] == 0 ? QStringLiteral("▲") : QStringLiteral("●")) + moduleDots_[i]->text().mid(1);
+                if (moduleDots_[i]->text() != text) moduleDots_[i]->setText(text);
+                const QString style = QStringLiteral("color:%1;font-size:12px;").arg(color);
+                if (moduleDots_[i]->styleSheet() != style) moduleDots_[i]->setStyleSheet(style);
+            }
         }
         if (hudModuleStrip_) {
             const int rows = hudModuleStrip_->rowCount();
@@ -427,11 +430,20 @@ void Window::refreshSummary() {
         };
         QString text;
         switch (role_) {
-        case Role::Hero:
-            text = QStringLiteral("重装科技核心：%1\n阵地计时：%2 秒\n装配难度 1~4 级，按比赛时间解锁")
-                .arg(numberText(valueOf("TechCoreMotionStateSync", "basicState")),
-                     numberText(valueOf("GlobalSpecialMechanism", "mechanismTimeSec")));
+        case Role::Hero: {
+            const auto times = messageFields("GlobalSpecialMechanism").value(QStringLiteral("mechanismTimeSec")).toArray();
+            QString timing = QStringLiteral("等待");
+            if (!times.isEmpty()) {
+                QStringList parts;
+                for (const auto &item : times) parts << QString::number(item.toInt());
+                timing = parts.join(QStringLiteral(" / "));
+            } else if (!mechanismBanner_.isEmpty()) {
+                timing = mechanismBanner_;
+            }
+            text = QStringLiteral("重装科技核心：%1\n阵地计时：%2\n装配难度 1~4 级，按比赛时间解锁")
+                .arg(numberText(valueOf("TechCoreMotionStateSync", "basicState")), timing);
             break;
+        }
         case Role::Sentry:
             text = QStringLiteral("哨兵姿态：%1\n最近控制结果：%2")
                 .arg(numberText(valueOf("SentryStatusSync", "postureId")),

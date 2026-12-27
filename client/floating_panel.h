@@ -10,6 +10,7 @@ class QMoveEvent;
 class QResizeEvent;
 class GlassCanvas;
 class QShowEvent;
+class QPropertyAnimation;
 class VideoView;
 
 // 可拖动、可缩放的悍匠液态玻璃悬浮面板：标题栏拖动，右下角握把缩放，支持平滑淡入。
@@ -41,4 +42,5 @@ private:
     QPoint dragOffset_;
     VideoView *backdropSource_ = nullptr;
     const GlassCanvas *fallbackCanvas_ = nullptr;
+    QPropertyAnimation *fadeAnim_ = nullptr;
 };

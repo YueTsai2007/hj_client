@@ -2,6 +2,7 @@
 #include "brand.h"
 #include "ui_theme.h"
 #include "video_view.h"
+#include "window_helpers.h"
 
 #include <QDateTime>
 #include <QLinearGradient>
@@ -458,6 +459,8 @@ void LargeSkewedHealthBar::setTitle(const QString &title) {
 }
 
 void LargeSkewedHealthBar::setHealth(const QString &hpText, qreal ratio, bool valid) {
+    if (hpText_ == hpText && valid_ == valid && (!valid || qFuzzyCompare(qBound(0.0, ratio, 1.0) + 1.0, target_ + 1.0)))
+        return;
     hpText_ = hpText;
     if (!valid) {
         valid_ = false;
@@ -795,6 +798,7 @@ void TacticalBar::setAccent(const QColor &color) {
 }
 
 void TacticalBar::reset() {
+    if (!valid_ && qFuzzyIsNull(target_) && qFuzzyIsNull(current_) && qFuzzyIsNull(trail_)) return;
     valid_ = false;
     target_ = current_ = trail_ = 0.0;
     valueAnim_->stop();
@@ -1031,6 +1035,14 @@ void VignetteOverlay::triggerHitFlash() {
     update();
 }
 
+void VignetteOverlay::reset() {
+    lowHpIntensity_ = 0.0;
+    hitFlash_ = 0.0;
+    phase_ = 0.0;
+    if (animTimer_) animTimer_->stop();
+    update();
+}
+
 void VignetteOverlay::paintEvent(QPaintEvent *) {
     const qreal pulse = lowHpIntensity_ * (ui_theme::reduceMotion ? 0.55 : 0.55 + 0.45 * std::sin(phase_));
     const qreal strength = qMax(pulse * 0.65, hitFlash_ * 0.90);
@@ -1159,6 +1171,7 @@ DeathOverlay::DeathOverlay(QWidget *parent) : QWidget(parent) {
     animTimer_ = new QTimer(this);
     animTimer_->setInterval(50);
     connect(animTimer_, &QTimer::timeout, this, [this] {
+        if (ui_theme::reduceMotion) return;
         pulsePhase_ += 0.14;
         if (pulsePhase_ > 6.2831853) pulsePhase_ -= 6.2831853;
         update();
@@ -1171,7 +1184,8 @@ void DeathOverlay::setState(const State &state) {
     state_ = state;
     setVisible(state_.active);
     if (state_.active) {
-        if (!animTimer_->isActive()) animTimer_->start();
+        if (!ui_theme::reduceMotion && !animTimer_->isActive()) animTimer_->start();
+        if (ui_theme::reduceMotion) animTimer_->stop();
         raise();
     } else {
         animTimer_->stop();
@@ -1203,7 +1217,7 @@ void DeathOverlay::paintEvent(QPaintEvent *) {
     ui_theme::drawLiquidGlass(p, path, box, backdrop, targetSize, originInVideo, ui_theme::kRed, 128);
 
     // Subtle animated crimson pulse rim
-    const qreal pulse = 0.55 + 0.45 * std::sin(pulsePhase_);
+    const qreal pulse = ui_theme::reduceMotion ? 0.75 : 0.55 + 0.45 * std::sin(pulsePhase_);
     QColor rim = ui_theme::kRed;
     rim.setAlpha(qRound(115 + 75 * pulse));
     p.setPen(QPen(rim, 1.5));
@@ -1326,13 +1340,14 @@ EventAlertOverlay::EventAlertOverlay(QWidget *parent) : QWidget(parent) {
     fadeTimer_ = new QTimer(this);
     fadeTimer_->setInterval(50);
     connect(fadeTimer_, &QTimer::timeout, this, [this] {
-        const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        bool changed = false;
+        const qint64 now = monotonicMs();
+        bool fading = false;
         for (int i = alerts_.size() - 1; i >= 0; --i) {
             if (now >= alerts_[i].expiresAt) {
                 const AlertItem expired = alerts_.takeAt(i);
                 if (dismissed_) dismissed_(expired.timeStr, expired.message, expired.accent);
-                changed = true;
+            } else if (alerts_[i].expiresAt - now < 650) {
+                fading = true;
             }
         }
         if (alerts_.isEmpty()) {
@@ -1340,7 +1355,7 @@ EventAlertOverlay::EventAlertOverlay(QWidget *parent) : QWidget(parent) {
             hide();
             return;
         }
-        Q_UNUSED(changed);
+        fadeTimer_->setInterval(fading ? 50 : 200);
         update();
     });
     hide();
@@ -1348,7 +1363,7 @@ EventAlertOverlay::EventAlertOverlay(QWidget *parent) : QWidget(parent) {
 
 void EventAlertOverlay::pushAlert(const QString &tag, const QString &message, const QColor &accent, int durationMs) {
     if (message.trimmed().isEmpty()) return;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = monotonicMs();
     const QString sig = tag + QLatin1Char('|') + message;
     if (sig == lastSignature_ && now - lastPushMs_ < 1200) return;
     lastSignature_ = sig;
@@ -1384,7 +1399,7 @@ void EventAlertOverlay::clear() {
 
 void EventAlertOverlay::paintEvent(QPaintEvent *) {
     if (alerts_.isEmpty() || width() <= 0 || height() <= 0) return;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = monotonicMs();
 
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);

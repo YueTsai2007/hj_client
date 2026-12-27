@@ -257,6 +257,10 @@ void Window::setupUi() {
     connect(reduceMotionToggle, &QAction::toggled, this, [this](bool on) {
         ui_theme::reduceMotion = on;
         preferences().setValue("view/reduceMotion", on);
+        if (crosshair_) crosshair_->snapToTarget();
+        if (aimReadout_) aimReadout_->snapToTarget();
+        if (vignette_ && on) vignette_->reset();
+        if (combat_) combat_->update();
     });
     auto *dataViewAction = toolbar->addAction(QStringLiteral("作战视图  F3"));
     dataViewAction->setShortcut(QKeySequence(Qt::Key_F3));
@@ -345,7 +349,7 @@ void Window::setupUi() {
     videoStatus_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     videoStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
-    auto *mapPanel = panel(QStringLiteral("战场地图 · 示意图"), mapLayout);
+    auto *mapPanel = panel(QStringLiteral("战场地图"), mapLayout);
     map_ = new Map;
     map_->setProperty("demoMode", demoMode_);
     mapLayout->addWidget(map_, 1);
@@ -423,7 +427,7 @@ void Window::setupUi() {
         metric->addStretch();
         local->addLayout(metric, 1);
     }
-    mapDock_ = addModule("map", QStringLiteral("战场地图 · 示意图"), mapPanel);
+    mapDock_ = addModule("map", QStringLiteral("战场地图"), mapPanel);
     videoDock_ = addModule("video", QStringLiteral("图传"), videoPanel);
     auto *videoHeader = new QHBoxLayout(videoDock_->findChild<QLabel *>("moduleTitle"));
     videoHeader->setContentsMargins(64, 0, 8, 0);

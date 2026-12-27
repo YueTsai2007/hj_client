@@ -12,9 +12,9 @@ cmake --build build/hj-client --target HJ_Client -j 4
 Linux 图传建议使用包含 [QTBUG-102484 修复](https://github.com/qt/qtbase/commit/830b1550de303dd59c29a87c28e44fa41112b8f4) 的 Qt。Ubuntu 22.04 自带的 Qt 5.15.3 在本地测试中出现过间歇性崩溃，尚未确认根因。
 本地可运行后端示例服务器 `RM2027-CustomTerminal-CommunicationBackend/build/rm_api_demo server 3333` 测试连接。
 
-当前地图是示意图，尚未接入坐标。机器人血量按后端文档映射为己方和敌方各 1、3、4、7 号；当收到与机器人编号及阵营匹配且未过期的最大血量时显示比例血条；否则仅显示血量数值。机器人位置与雷达位置以原始坐标显示，未映射到示意地图。图传、界面视觉对照和真实设备尚需完整联调。
+地图已接入官方场地底图与归一化坐标：`RobotPosition` 按协议以米换算，雷达坐标按厘米换算。机器人血量按后端文档映射为己方和敌方各 1、3、4、7 号；当收到与机器人编号及阵营匹配且未过期的最大血量时显示比例血条；否则仅显示血量数值。图传、界面视觉对照和真实设备尚需完整联调。
 
-客户端订阅全部 23 类下行消息。点击“消息详情”可查看每类消息的接收次数、最后接收时间和最近一次消息提供的字段；二进制字段以 Base64 表示。高频消息只保留最近一条，界面每 500 毫秒刷新；事件消息仅在触发时更新。详情从原始 Protobuf 载荷解码，未列出的可选字段表示未提供。
+客户端订阅全部 23 类下行消息。点击“消息详情”可查看每类消息的接收次数、最后接收时间和最近一次消息提供的字段；二进制字段以 Base64 表示。高频消息只保留最近一条，主界面收到即更新；详情面板每 500 毫秒刷新一次。事件消息仅在触发时更新。详情从原始 Protobuf 载荷解码，未列出的可选字段表示未提供。
 
 主界面的 `--` 表示字段未提供或数据不可用；明确发送的零值显示为 `0`。断线时主界面清除实时值，详情保留并标记历史数据。重新连接后，在收到该类型的新消息前仍会标为历史数据。
 
@@ -31,8 +31,9 @@ python3 RM2027-CustomTerminal-CommunicationBackend/python/run_server.py --host 1
 后台消息demo
 ```bash
 cmake --build build/hj-client -j 4
-python3 python/run_demo_server.py --lib "$(find build/hj-client -name librm2027c.so | head -1)" --combat
+python3 python/run_demo_server.py --lib "$(find build/hj-client -name librm2027c.so | head -1)" --combat --robot-id 3
 # 另一个终端运行；没有图传时用模拟背景。去掉服务器的 --combat 可恢复普通演示。
+# `--robot-id` 需与客户端 `--id` 一致，坐标按协议发送米制值。
 HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 ```
 
@@ -50,7 +51,7 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 | `O` | 兑换 / 买活面板（按 `--id` 决定 17mm 或 42mm） |
 | `F11` / `Esc` | 全屏 / 退出全屏 |
 
-- **作战视图**：16:9 letterbox 舞台，窗口比例不符时上下或左右留黑边；HUD 按 `scale = 画面宽/1920` 整组缩放，不重排。
+- **作战视图**：全屏铺满舞台（`CombatView` 使用整个视口，不再 letterbox 留黑边）；HUD 按 `scale = min(宽/1920, 高/1080)` 缩放。
 - **动态反馈**：左弧的半透明段按本机冷却速率估计停火 1 秒可散去的热量，不考虑后续开火或增益。超过上限的 78% 时弧线脉动。弹量减少时准星扩张，中心点不动；重装余弹 ≤3、其他兵种 ≤20 时图标短暂闪动，随后保持橙色。掉血时右弧保留短暂残影并显示损失值。
 - **减少动画**：按 F3 进入数据视图，在“更多 → 减少动画”关闭准星动效和受击闪光，保留数值、预估冷却段和警告色。设置会自动保存。
 - **数据视图**：左列上地图、左下战场事件与即时战术数据；右列上双方机器人、右下图传；顶部为前哨/经济/堡垒/买活状态条。
@@ -64,7 +65,7 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 - **标定画布**：`map.cpp` 内部使用 900×482 的逻辑画布（对应场地 28m×15m 的比例），所有标记按 `fit = min(控件宽/900, 控件高/482)` 缩放。
 - **归一化坐标**：绘图接口 `Map::setRobotPosition(id, pos, yaw)` 接收 **0~1 归一化坐标**（x 向右、y 向上）；画布内场地矩形 `(20,11) 860×460` 精确对应 28m×15m，映射为
   `px = 20 + x/28*860`、`py = 11 + (1-y/15)*460`（再叠加校准偏置，`flipped_` 时 `x → 1-x`）。
-- **当前数据来源**：`RobotPosition` 已按协议换算后接入——协议 0x0203 明确坐标为 **米**，原点在**红方补给站附近的场地围挡交点**，X 轴沿场地长边指向蓝方（场地 28m × 15m）。代码按量级判断：数值 > 1.5 视为米，除以 28 / 15 归一化；0~1 视为 demo 服务器直接发的归一化值。
+- **当前数据来源**：`RobotPosition` 已按协议换算后接入——协议 0x0203 明确坐标为 **米**，原点在**红方补给站附近的场地围挡交点**，X 轴沿场地长边指向蓝方（场地 28m × 15m）。客户端一律按米调用 `field::normX/normY`，不再用量级启发式区分 demo 归一化值。本地 `python/run_demo_server.py` 也改为发送米制坐标。
 - **接入真机时的标定步骤**：
   1. 确认 `RobotPosition` 是否如 0x0203 一样以米为单位、原点在红方补给区角（若裁判系统换坐标系，改 `window_network.cpp` 里 `/28`、`/15` 两处）；
   2. 确认己方视角：蓝方是否需要 `x = 1 - x` 做镜像（目前未翻转）；
@@ -95,6 +96,6 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 | RadarInfoToClient | ≤5Hz | 1.2s |
 | Buff | 3Hz | 1.5s |
 | GlobalSpecialMechanism | 1Hz | 3s |
-| Event / PenaltyInfo | 触发式 | 3s |
+| Event / PenaltyInfo | 触发式（hz=0） | 3s |
 
 HUD 只在上述消息的接收计数变化时重建，因此界面刷新率跟随实际下行频率，而不是固定定时器硬刷。
