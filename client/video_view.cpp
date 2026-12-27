@@ -16,7 +16,7 @@ VideoView::VideoView(QWidget *parent) : QWidget(parent) {
     standbyTimer_ = new QTimer(this);
     standbyTimer_->setInterval(50);
     connect(standbyTimer_, &QTimer::timeout, this, [this] {
-        if (!isVisible() || !frame_.isNull()) return;
+        if (!isVisible() || !frame_.isNull() || ui_theme::reduceMotion) return;
         pulsePhase_ += 0.07;
         if (pulsePhase_ > 628.318) pulsePhase_ -= 628.318;
         update();
@@ -82,7 +82,7 @@ void VideoView::setFrame(QImage frame) {
         }
     }
     placeholder_.clear();
-    if (onBackdropUpdated_ && (blurredBackdrop_.isNull() || !backdropClock_.isValid() || backdropClock_.elapsed() >= 90)) {
+    if (onBackdropUpdated_ && (blurredBackdrop_.isNull() || !backdropClock_.isValid() || backdropClock_.elapsed() >= 140)) {
         backdropClock_.restart();
         rebuildBlurredBackdrop();
     }

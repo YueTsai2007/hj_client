@@ -46,10 +46,10 @@ void Window::buildCombatView() {
     mapHud_ = new Map;
     mapHud_->setMinimumHeight(76);
     mapHud_->setProperty("demoMode", demoMode_);
-    auto *fullMap = new Map;
-    fullMap->setProperty("demoMode", demoMode_);
-    fullMap->setObjectName("combatFullMap");
-    mapLayout->addWidget(fullMap);
+    combatFullMap_ = new Map;
+    combatFullMap_->setProperty("demoMode", demoMode_);
+    combatFullMap_->setObjectName("combatFullMap");
+    mapLayout->addWidget(combatFullMap_);
     stack->addWidget(mapPage);
     stack->setCurrentIndex(0);
 
@@ -472,21 +472,25 @@ void Window::layoutCombatHud(const QRectF &content) {
 
     // 字体和条高有下限，不随窗口等比缩小；大屏上限随缩放放宽；先应用它们，再按实际内容计算卡片高度
     const qreal largeScale = qMax(1.0, hudScale_);
-    for (const auto &entry : hudFonts_) {
-        int px = 13;
-        if (entry.second >= 24) {
-            px = qRound(entry.second * qMax(0.78, hudScale_));
-        } else if (entry.second >= 16) {
-            px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), qRound(22 * largeScale));
-        } else {
-            px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), qRound(15 * largeScale));
+    const int scaleKey = qRound(hudScale_ * 1000.0);
+    if (scaleKey != lastHudFontPx_) {
+        lastHudFontPx_ = scaleKey;
+        for (const auto &entry : hudFonts_) {
+            int px = 13;
+            if (entry.second >= 24) {
+                px = qRound(entry.second * qMax(0.78, hudScale_));
+            } else if (entry.second >= 16) {
+                px = qBound(15, qRound(entry.second * qMax(0.84, hudScale_)), qRound(22 * largeScale));
+            } else {
+                px = qBound(12, qRound((entry.second + 2) * qMax(0.85, hudScale_)), qRound(15 * largeScale));
+            }
+            QFont font = entry.first->font();
+            font.setPixelSize(px);
+            entry.first->setFont(font);
+            entry.first->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;")
+                                           .arg(entry.first->property("hudColor").toString())
+                                           .arg(px));
         }
-        QFont font = entry.first->font();
-        font.setPixelSize(px);
-        entry.first->setFont(font);
-        entry.first->setStyleSheet(QStringLiteral("color:%1;background:transparent;font-size:%2px;")
-                                       .arg(entry.first->property("hudColor").toString())
-                                       .arg(px));
     }
     if (hudOutpostAllyBar_) hudOutpostAllyBar_->setFixedHeight(qMax(6, sc(9)));
     if (hudOutpostEnemyBar_) hudOutpostEnemyBar_->setFixedHeight(qMax(6, sc(9)));
@@ -525,7 +529,7 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
 
     // 顶部中央下方：战局经济 / 科技 / 加密 / 买活 液态玻璃微条
-    const int stripW = qMin(W - 540, qMax(500, sc(620)));
+    const int stripW = qMax(0, qMin(W - 540, qMax(500, sc(620))));
     const int stripH = qMax(34, sc(40));
     const bool stripShown = !focusMode_ && stripW >= 420;
     if (hudTacticalStripCard_) {
@@ -595,19 +599,25 @@ void Window::layoutCombatHud(const QRectF &content) {
         } else {
             hudMapCard_->show();
             mapW = minimapMode_ == 1
-                ? qMax(300, qMin(W - margin * 2 - selfW - sc(380), sc(600)))
-                : qMin(W - 2 * margin - selfW - gap, qMax(268, sc(380)));
+                ? qMax(0, qMax(300, qMin(W - margin * 2 - selfW - sc(380), sc(600))))
+                : qMax(0, qMin(W - 2 * margin - selfW - gap, qMax(268, sc(380))));
             int mapH = minimapMode_ == 1 ? qMin(H - margin * 2 - sc(130), sc(410)) : sc(240);
+            mapH = qMax(0, mapH);
             // 底部放不下血量条时，小地图上移到血量条上方，避免遮挡本机血量
             mapRaised = W - margin - mapW - sc(10) - centerLeft < kMinCenterW;
             const int mapBottom = mapRaised ? selfHpY - gap : H - margin;
             if (mapRaised) {
-                mapH = qMin(mapH, mapBottom - sideTopY);
+                mapH = qMax(0, qMin(mapH, mapBottom - sideTopY));
                 // 常规小地图略微缩小即可容纳机制卡时，优先保留机制卡
                 const int mapHWithMech = mapBottom - sideTopY - mechH - gap;
                 if (minimapMode_ == 0 && mapHWithMech >= hudMapCard_->layout()->totalMinimumSize().height()) mapH = qMin(mapH, mapHWithMech);
             }
-            hudMapCard_->setGeometry(W - margin - mapW, mapBottom - mapH, mapW, mapH);
+            if (mapW < 80 || mapH < 60) {
+                hudMapCard_->hide();
+                mapW = 0;
+            } else {
+                hudMapCard_->setGeometry(W - margin - mapW, mapBottom - mapH, mapW, mapH);
+            }
         }
     }
 
@@ -633,12 +643,13 @@ void Window::layoutCombatHud(const QRectF &content) {
     }
 
     if (eventAlert_) {
-        const int alertW = qMin(W - 2 * squadW - 4 * margin, qMax(380, sc(560)));
+        const int alertW = qMax(0, qMin(W - 2 * squadW - 4 * margin, qMax(380, sc(560))));
         const int alertH = qMax(74, sc(88));
         const int alertTop = stripShown
             ? (margin + clockH + sc(6) + stripH + sc(8))
             : (margin + topH + sc(10));
-        eventAlert_->setGeometry((W - alertW) / 2, alertTop, alertW, alertH);
+        eventAlert_->setVisible(alertW >= 160);
+        if (alertW >= 160) eventAlert_->setGeometry((W - alertW) / 2, alertTop, alertW, alertH);
         eventAlert_->setScale(hudScale_);
     }
 
@@ -652,7 +663,7 @@ void Window::layoutCombatHud(const QRectF &content) {
     if (crosshair_) {
         const int ch = sc(156);
         crosshair_->setGeometry((W - ch) / 2, (H - ch) / 2, ch, ch);
-        const int readoutW = qMin(W - 2 * (squadW + margin + gap), ch + 2 * qMax(96, sc(130)));
+        const int readoutW = qMax(ch, qMin(W - 2 * (squadW + margin + gap), ch + 2 * qMax(96, sc(130))));
         aimReadout_->setGeometry((W - readoutW) / 2, (H - ch) / 2, readoutW, ch);
         aimReadout_->setMetrics(hudScale_, ch);
     }

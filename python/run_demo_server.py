@@ -10,10 +10,12 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "RM2027-CustomTerminal-CommunicationBackend"
+# 协议 0x0203：米制坐标，原点在红方补给站围挡交点，场地 28m × 15m。
 POSITIONS = {
-    1: (.22, .67), 3: (.39, .55), 4: (.32, .28), 7: (.16, .39),
-    101: (.78, .33), 103: (.61, .45), 104: (.68, .72), 107: (.84, .61),
+    1: (6.16, 10.05), 3: (10.92, 8.25), 4: (8.96, 4.20), 7: (4.48, 5.85),
+    101: (21.84, 4.95), 103: (17.08, 6.75), 104: (19.04, 10.80), 107: (23.52, 9.15),
 }
+SQUAD = (1, 3, 4, 7)
 MAX_HEALTH = {
     1: 200, 3: 150, 4: 150, 7: 400,
     101: 200, 103: 150, 104: 150, 107: 400,
@@ -32,10 +34,11 @@ OVERRIDES = {
                                   tech_level=2, encryption_level=1),
     "GlobalSpecialMechanism": dict(mechanism_id=[3, 5], mechanism_time_sec=[42, -18]),
     "RobotModuleStatus": dict(power_manager=1, rfid=1, light_strip=1, small_shooter=0,
-                              big_shooter=1, uwb=1, armor=1, video_transmission=1),
-    "RobotStaticStatus": dict(max_heat=120),
+                              big_shooter=1, uwb=1, armor=1, video_transmission=1,
+                              capacitor=1, main_controller=1, modular_42mm=0),
+    "RobotStaticStatus": dict(max_heat=120, max_buffer_energy=60, level=2),
     "RobotDynamicStatus": dict(current_health=80, current_heat=36.5, remaining_ammo=32,
-                               is_out_of_combat=False),
+                               is_out_of_combat=False, current_buffer_energy=48),
     "RobotRespawnStatus": dict(is_pending_respawn=False, current_respawn_progress=0,
                                total_respawn_progress=10, can_free_respawn=False,
                                can_pay_for_respawn=False, gold_cost_for_respawn=60),
@@ -44,7 +47,12 @@ OVERRIDES = {
 }
 
 
-COMBAT_STATIC = dict(max_heat=120, heat_cooldown_rate=30)
+COMBAT_STATIC = dict(max_heat=120, heat_cooldown_rate=30, max_buffer_energy=60, level=2)
+
+
+def squad_index(robot_id):
+    # 双方客户端均以己方为前四项。
+    return SQUAD.index(robot_id % 100)
 
 
 def combat_status(t):
@@ -65,9 +73,12 @@ def main():
     parser.add_argument("--port", type=int, default=3333)
     parser.add_argument("--lib", type=Path, help="已编译的 librm2027c.so")
     parser.add_argument("--combat", action="store_true", help="以 10 Hz 循环模拟本机开火、受击和补给")
+    parser.add_argument("--robot-id", type=int, default=3, help="本机机器人 ID，用于同步 --combat 血量/弹量下标")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("端口必须在 1 到 65535 之间")
+    if not 0 < args.robot_id < 200 or args.robot_id % 100 not in SQUAD:
+        parser.error("机器人 ID 仅支持 1、3、4、7 及对应蓝方 ID 101、103、104、107")
 
     library = args.lib or ROOT / "build" / "librm2027c.so"
     if args.lib or library.is_file():
@@ -84,12 +95,14 @@ def main():
         parser.error(f"示例缺少消息：{', '.join(missing)}")
     print(f"模拟服务器 {args.host}:{args.port}，已装载 {len(downlink)} 种下行消息", flush=True)
 
+    own_index = squad_index(args.robot_id)
     if args.combat:
         dynamic = {**samples["RobotDynamicStatus"], **OVERRIDES["RobotDynamicStatus"]}
         units = {**samples["GlobalUnitStatus"], **OVERRIDES["GlobalUnitStatus"]}
         units["robot_health"] = units["robot_health"].copy()
         units["robot_bullets"] = units["robot_bullets"].copy()
-        own_index = 1  # 演示客户端使用红方 3 号
+        dynamic["current_health"] = units["robot_health"][own_index]
+        dynamic["remaining_ammo"] = units["robot_bullets"][own_index]
 
     with Server(args.host, args.port) as server:
         tick = 0
@@ -102,8 +115,10 @@ def main():
                         continue
                     if topic == "RobotPosition":
                         for robot_id, (x, y) in POSITIONS.items():
-                            server.send(topic, dict(robot_id=robot_id, x=x + .025 * math.sin(tick / 4),
-                                                    y=y, z=0, yaw=0))
+                            yaw = (tick * 7 + robot_id * 13) % 360
+                            server.send(topic, dict(robot_id=robot_id,
+                                                    x=x + 0.70 * math.sin(tick / 4),
+                                                    y=y, z=0, yaw=yaw))
                         continue
                     sample = {**samples[topic], **OVERRIDES.get(topic, {})}
                     if args.combat and topic in ("RobotDynamicStatus", "GlobalUnitStatus"):
@@ -112,8 +127,12 @@ def main():
                         if args.combat:
                             sample.update(COMBAT_STATIC)
                         for robot_id, maximum in MAX_HEALTH.items():
-                            server.send(topic, {**sample, "robot_id": robot_id, "max_health": maximum})
+                            server.send(topic, {**sample, "robot_id": robot_id, "max_health": maximum,
+                                                "level": 1 + (robot_id % 3)})
                         continue
+                    if topic == "RobotDynamicStatus":
+                        sample["current_health"] = OVERRIDES["GlobalUnitStatus"]["robot_health"][own_index]
+                        sample["remaining_ammo"] = OVERRIDES["GlobalUnitStatus"]["robot_bullets"][own_index]
                     if topic == "GameStatus":
                         sample["stage_countdown_sec"] = 398 - tick % 399
                         sample["stage_elapsed_sec"] = 22 + tick % 399

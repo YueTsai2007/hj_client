@@ -241,7 +241,10 @@ void Window::applyWindowPreferences() {
     settings.beginGroup(roleDock_ ? "view/dataLayout/role" : "view/dataLayout/standard");
     videoPriority_ = settings.value("videoPriority", false).toBool();
     sidebarModules_ = defaultSidebar_;
-    if (videoPriority_) sidebarModules_[sidebarModules_.indexOf(videoDock_)] = mapDock_;
+    if (videoPriority_) {
+        const int videoIndex = sidebarModules_.indexOf(videoDock_);
+        if (videoIndex >= 0) sidebarModules_[videoIndex] = mapDock_;
+    }
     sidebarModules_ = restoreModuleOrder(settings.value("sidebarOrder").toStringList(), sidebarModules_);
     bottomModules_ = restoreModuleOrder(settings.value("bottomOrder").toStringList(), defaultBottom_);
     arrangeModules();

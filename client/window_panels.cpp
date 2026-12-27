@@ -13,6 +13,7 @@
 #include <QShortcut>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QMessageBox>
 
 void Window::buildExchangePanel() {
     auto *panel = new FloatingPanel(QStringLiteral("弹丸兑换"), this);
@@ -67,7 +68,7 @@ void Window::buildExchangePanel() {
             "color:#ffc971;border:1px solid rgba(255,201,113,120);border-radius:9px;padding:5px 12px;font-size:12px;font-weight:700;}"
             "QPushButton:hover{background:rgba(232,163,61,88);border-color:#ffd9a0;}"));
         connect(btn, &QPushButton::clicked, this, [this, preset] {
-            if (exchangeQty_) exchangeQty_->setValue(preset);
+            if (exchangeQty_) exchangeQty_->setValue(qMin(exchangeQty_->maximum(), exchangeQty_->value() + preset));
         });
         quickRow->addWidget(btn);
     }
@@ -100,6 +101,7 @@ void Window::buildExchangePanel() {
     connect(close, &QPushButton::clicked, exchangePanel_, &QWidget::hide);
     connect(send, &QPushButton::clicked, this, &Window::sendExchange);
     auto *respawn = new QPushButton(QStringLiteral("立即买活"), exchangePanel_);
+    respawnButton_ = respawn;
     respawn->setStyleSheet(QStringLiteral(
         "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,28),stop:1 rgba(43,58,77,150));"
         "color:#ffd9a0;border:1px solid rgba(232,163,61,110);border-radius:10px;padding:8px 14px;}"
@@ -145,10 +147,17 @@ void Window::updateExchangePanel() {
         return value.isDouble() ? QString::number(value.toInt()) : QStringLiteral("--");
     };
     exchangeOwned_->setText(number(messageFields("RobotDynamicStatus"), "remainingAmmo"));
-    exchangeLimit_->setText(number(messageFields("Buff"), "buffLevel"));
+    // 下行 23 条消息没有独立的“可兑换上限”字段，避免误用 Buff.buffLevel。
+    exchangeLimit_->setText(QStringLiteral("--"));
     exchangeGold_->setText(number(messageFields("GlobalLogisticsStatus"), "remainingEconomy"));
     exchangeQty_->setEnabled(exchangeCmdType_ != 0);
     if (exchangeCmdType_ == 0) exchangeHint_->setText(QStringLiteral("英雄=42mm，步兵=17mm；其他兵种不支持"));
+    if (respawnButton_) {
+        const auto respawn = messageFields("RobotRespawnStatus");
+        const bool canPay = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
+        const bool pending = respawn.value(QStringLiteral("isPendingRespawn")).toBool(false);
+        respawnButton_->setEnabled(canPay && pending);
+    }
     // 刷新只更新数值，不覆盖提示/结果（避免“发送成功”被立刻刷掉）
 }
 
@@ -170,18 +179,13 @@ void Window::sendExchange() {
     command->param = static_cast<uint32_t>(quantity);
     if (client_->send(std::move(command))) {
         // 协议中 CommonCommand 没有结果回执消息，这里只确认“已发送”
-        if (exchangeStatus_) {
-            exchangeStatus_->setStyleSheet(QStringLiteral("color:#7fe0a8;font-size:14px;font-weight:700;"));
-            exchangeStatus_->setText(QStringLiteral("✔ 已发送：兑换 %1 发 %2")
-                                         .arg(quantity)
-                                         .arg(exchangeCmdType_ == 2 ? QStringLiteral("42mm") : QStringLiteral("17mm")));
-            QTimer::singleShot(4000, this, [this] { if (exchangeStatus_) exchangeStatus_->clear(); });
-        }
+        showExchangeStatus(QStringLiteral("✔ 已发送：兑换 %1 发 %2")
+                               .arg(quantity)
+                               .arg(exchangeCmdType_ == 2 ? QStringLiteral("42mm") : QStringLiteral("17mm")),
+                           QColor("#7fe0a8"));
         addEvent(QStringLiteral("兑换请求：%1 发（%2）").arg(quantity).arg(exchangeCmdType_ == 2 ? QStringLiteral("42mm") : QStringLiteral("17mm")));
-    } else if (exchangeStatus_) {
-        exchangeStatus_->setStyleSheet(QStringLiteral("color:#ff8a1f;font-size:14px;font-weight:700;"));
-        exchangeStatus_->setText(QStringLiteral("✘ 发送失败（未连接或被限流）"));
-        QTimer::singleShot(4000, this, [this] { if (exchangeStatus_) { exchangeStatus_->clear(); exchangeStatus_->setStyleSheet(QStringLiteral("color:#7fe0a8;font-size:14px;font-weight:700;")); } });
+    } else {
+        showExchangeStatus(QStringLiteral("✘ 发送失败（未连接或被限流）"), QColor("#ff8a1f"));
     }
 }
 
@@ -195,18 +199,33 @@ void Window::buildModulePanelDock() {
 
 void Window::sendRespawn() {
     if (!client_) return;
+    const auto epoch = connectionEpoch_;
+    const auto currentCost = [this] {
+        const auto status = messageFields("RobotRespawnStatus");
+        if (!status.value(QStringLiteral("isPendingRespawn")).toBool() ||
+            !status.value(QStringLiteral("canPayForRespawn")).toBool()) return -1;
+        return status.value(QStringLiteral("goldCostForRespawn")).toInt(-1);
+    };
+    const int gold = currentCost();
+    if (gold < 0) {
+        showExchangeStatus(QStringLiteral("当前不可买活：需处于待复活且允许金币复活"), QColor("#ff8a1f"));
+        return;
+    }
+    const QString prompt = QStringLiteral("确认花费 %1 金币立即买活？").arg(gold);
+    if (QMessageBox::question(this, QStringLiteral("买活确认"), prompt,
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    if (!client_ || connectionEpoch_ != epoch || currentCost() != gold) {
+        showExchangeStatus(QStringLiteral("买活状态或费用已变化，请重新确认"), QColor("#ff8a1f"));
+        return;
+    }
     auto command = std::make_unique<rm2027::CommonCommand>();
-    command->cmd_type = 4;   // 兑换立即复活
+    command->cmd_type = 4;   // 协议：兑换立即复活
     command->param = 0;
     if (client_->send(std::move(command))) {
         addEvent(QStringLiteral("买活请求已发送"));
-        if (exchangeStatus_) {
-            exchangeStatus_->setStyleSheet(QStringLiteral("color:#7fe0a8;font-size:14px;font-weight:700;"));
-            exchangeStatus_->setText(QStringLiteral("✔ 已发送：兑换立即复活（cmd_type=4）"));
-            QTimer::singleShot(4000, this, [this] { if (exchangeStatus_) exchangeStatus_->clear(); });
-        }
-    } else if (exchangeStatus_) {
-        exchangeStatus_->setText(QStringLiteral("✘ 买活发送失败（未连接）"));
-        QTimer::singleShot(4000, this, [this] { if (exchangeStatus_) exchangeStatus_->clear(); });
+        showExchangeStatus(QStringLiteral("✔ 已发送：兑换立即复活"), QColor("#7fe0a8"));
+    } else {
+        showExchangeStatus(QStringLiteral("✘ 买活发送失败（未连接）"), QColor("#ff8a1f"));
     }
 }

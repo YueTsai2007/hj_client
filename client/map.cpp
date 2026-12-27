@@ -5,17 +5,33 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QRadialGradient>
+#include <QString>
 #include <cmath>
+
+namespace {
+qreal readCal(const char *name, qreal fallback, qreal lo, qreal hi) {
+    bool ok = false;
+    const qreal value = qEnvironmentVariable(name, QString::number(fallback)).toDouble(&ok);
+    if (!ok || !std::isfinite(value)) return fallback;
+    return qBound(lo, value, hi);
+}
+}
 
 Map::Map(QWidget *parent) : QWidget(parent) {
     setMinimumSize(185, 115);
     // 上赛场后可用环境变量微调底图偏置（单位：画布像素，900×482 坐标系）
-    calX_ = qEnvironmentVariable("HJ_MAP_CAL_X", "0").toDouble();
-    calY_ = qEnvironmentVariable("HJ_MAP_CAL_Y", "0").toDouble();
-    calW_ = qEnvironmentVariable("HJ_MAP_CAL_W", "0").toDouble();
-    calH_ = qEnvironmentVariable("HJ_MAP_CAL_H", "0").toDouble();
+    calX_ = readCal("HJ_MAP_CAL_X", 0, -200, 200);
+    calY_ = readCal("HJ_MAP_CAL_Y", 0, -200, 200);
+    calW_ = readCal("HJ_MAP_CAL_W", 0, -400, 400);
+    calH_ = readCal("HJ_MAP_CAL_H", 0, -200, 200);
 }
 void Map::flip() { flipped_ = !flipped_; schematic_ = {}; update(); }
+void Map::setMirror(bool mirror) {
+    if (mirror_ == mirror) return;
+    mirror_ = mirror;
+    schematic_ = {};
+    update();
+}
 void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
     const uint number = id % 100;
     if (id > 107 ||
@@ -24,7 +40,7 @@ void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
         return;
     auto &robot = robots_[id];
     robot.position = position;
-    robot.yaw = yaw;
+    if (!std::isnan(yaw)) robot.yaw = yaw;
     robot.age.start();
     update();
 }
@@ -44,6 +60,7 @@ void Map::expireRobotPositions() {
 }
 
 void Map::setStatus(uint ownId, const std::vector<uint32_t> &health, const std::vector<uint32_t> &maxHealth) {
+    if (ownId_ == ownId && health_ == health && maxHealth_ == maxHealth) return;
     ownId_ = ownId;
     health_ = health;
     maxHealth_ = maxHealth;
@@ -81,6 +98,11 @@ void Map::paintEvent(QPaintEvent *) {
         const qreal ny = flipped_ ? position.y() : (1.0 - position.y());
         const auto point = fieldOrigin + QPointF(nx * fieldWidth + calX_ * fit,
                                                  ny * fieldHeight + calY_ * fit);
+        qreal yaw = it->yaw;
+        if (!std::isnan(yaw)) {
+            if (flipped_) yaw += 180.0;
+            if (mirror_) yaw = -yaw;
+        }
         const uint id = it.key();
         const int index = numberOrder.indexOf(static_cast<int>(id % 100));
         const bool isOwnSide = (ownId_ >= 100) ? (id >= 100) : (id < 100);
@@ -97,7 +119,7 @@ void Map::paintEvent(QPaintEvent *) {
         if (self && !dead) {
             painter.save();
             painter.translate(point);
-            if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
+            if (!std::isnan(yaw)) painter.rotate(yaw);
             const qreal coneR = radius * 5.2;
             QRadialGradient coneGrad(QPointF(0, 0), coneR);
             coneGrad.setColorAt(0.0, QColor(92, 230, 160, 105));
@@ -114,7 +136,7 @@ void Map::paintEvent(QPaintEvent *) {
         if (!dead) {
             painter.save();
             painter.translate(point);
-            if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
+            if (!std::isnan(yaw)) painter.rotate(yaw);
             painter.setPen(Qt::NoPen);
             painter.setBrush(fill);
             painter.drawPolygon(QPolygonF(QVector<QPointF>{QPointF(0, -radius * 1.9),
@@ -181,6 +203,26 @@ void Map::paintSchematic(QPainter &p) {
         p.scale(-1, 1);
     }
 
+    QPixmap field(":/images/field.png");
+    if (!field.isNull()) {
+        const QRectF target(10, 8, 880, 466);
+        const QSize targetSize = target.size().toSize();
+        const QPixmap scaled = field.scaled(targetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const QRectF source((scaled.width() - targetSize.width()) / 2.0,
+                            (scaled.height() - targetSize.height()) / 2.0,
+                            targetSize.width(), targetSize.height());
+        p.setOpacity(0.92);
+        p.drawPixmap(target, scaled, source);
+        p.setOpacity(1.0);
+        p.fillRect(target, QColor(6, 12, 18, 76));
+        p.setPen(QPen(QColor(232, 163, 61, 150), 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(target);
+        p.setPen(QPen(QColor(232, 163, 61, 80), 2, Qt::DashLine));
+        p.drawLine(QPointF(450, target.top()), QPointF(450, target.bottom()));
+        p.restore();
+    } else {
+    // 官方底图缺失时回退到手绘场地结构
     // 网格
     p.setPen(QPen(QColor(72, 97, 106, 55), 1));
     for (int x = 0; x <= 900; x += 36) p.drawLine(x, 0, x, 482);
@@ -280,26 +322,8 @@ void Map::paintSchematic(QPainter &p) {
         p.setBrush(b.fill);
         p.drawPolygon(hexagon(b.c, 34));
     }
-    // 官方场地渲染图（压暗抽象化）作为底图，覆盖手绘结构，只保留轮廓与中线
-    QPixmap field(":/images/field.png");
-    if (!field.isNull()) {
-        const QRectF target(10, 8, 880, 466);
-        const QSize targetSize = target.size().toSize();
-        const QPixmap scaled = field.scaled(targetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        const QRectF source((scaled.width() - targetSize.width()) / 2.0,
-                            (scaled.height() - targetSize.height()) / 2.0,
-                            targetSize.width(), targetSize.height());
-        p.setOpacity(0.92);
-        p.drawPixmap(target, scaled, source);
-        p.setOpacity(1.0);
-        p.fillRect(target, QColor(6, 12, 18, 76));
-        p.setPen(QPen(QColor(232, 163, 61, 150), 2));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(target);
-        p.setPen(QPen(QColor(232, 163, 61, 80), 2, Qt::DashLine));
-        p.drawLine(QPointF(450, target.top()), QPointF(450, target.bottom()));
-    }
     p.restore();
+    }
 
     // 中央 Logo 水印
     const int mark = qMin(width(), height()) * 2 / 3;

@@ -7,6 +7,7 @@
 #include <QVector>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -43,6 +44,7 @@ class QSplitter;
 class QCloseEvent;
 class VideoView;
 class QPlainTextEdit;
+class QPushButton;
 
 class Window : public QMainWindow {
 public:
@@ -84,6 +86,11 @@ private:
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
     void updateVideo();
     void markStale();
+    void resetMatchState(bool disconnect);
+    void persistFullScreen();
+    void forEachMap(const std::function<void(Map *)> &fn);
+    void showExchangeStatus(const QString &text, const QColor &color);
+    bool isAlive() const;
     qint64 dataAgeMs(const char *topic);
     int dataTimeoutMs(const char *topic) const;
     void setBaseHealth(QLabel *label, LargeSkewedHealthBar *bar, const QString &health);
@@ -109,6 +116,7 @@ private:
     MessageRecord latestRecord(const std::string &topic);
     bool isCurrent(const MessageRecord &record);
     static QJsonObject messageFields(const MessageRecord &record);
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
     std::mutex recordsMutex_;
     std::map<std::string, MessageRecord> records_;
     // Transport epoch is accessed under recordsMutex_; GUI epoch is UI-thread only.
@@ -182,10 +190,8 @@ private:
     QWidget *dataPage_ = nullptr;
     GlassCanvas *dataCanvas_ = nullptr;
     Map *mapHud_ = nullptr;
+    Map *combatFullMap_ = nullptr;
     VideoView *combatVideo_ = nullptr;
-    HudCard *hudBrandCard_ = nullptr;
-    LogoBadge *hudBrandLogo_ = nullptr;
-    QLabel *hudBrandTitle_ = nullptr, *hudBrandSub_ = nullptr;
     LargeSkewedHealthBar *hudAllyBigBar_ = nullptr, *hudEnemyBigBar_ = nullptr;
     HudCard *hudClockCard_ = nullptr, *hudTacticalStripCard_ = nullptr;
     HudCard *hudSelfCard_ = nullptr, *hudSelfHpCard_ = nullptr, *hudMapCard_ = nullptr;
@@ -221,20 +227,16 @@ private:
     int lastDartOpen_ = -1;
     std::array<int, 11> lastModuleStates_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
     bool focusMode_ = false;
-    QLabel *hudAllyBase_ = nullptr, *hudEnemyBase_ = nullptr;
-    QLabel *hudAllyBaseName_ = nullptr, *hudEnemyBaseName_ = nullptr;
     QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudLeftScore_ = nullptr, *hudRightScore_ = nullptr;
     HudCard *hudOutpostAllyCard_ = nullptr, *hudOutpostEnemyCard_ = nullptr;
     QLabel *hudOutpostAllyTitle_ = nullptr, *hudOutpostEnemyTitle_ = nullptr;
     QLabel *hudOutpostAlly_ = nullptr, *hudOutpostEnemy_ = nullptr;
     QLabel *hudOutpostAllyPct_ = nullptr, *hudOutpostEnemyPct_ = nullptr;
     TacticalBar *hudOutpostAllyBar_ = nullptr, *hudOutpostEnemyBar_ = nullptr;
-    QLabel *hudStats_ = nullptr;
-    QLabel *hudLink_ = nullptr;
-    QLabel *hudSelfId_ = nullptr, *hudSelfHp_ = nullptr, *hudSelfHpPct_ = nullptr, *hudSelfKv_ = nullptr;
+    QLabel *hudSelfHp_ = nullptr, *hudSelfHpPct_ = nullptr;
     QLabel *hudSelfHpTag_ = nullptr;
     QLabel *hudLegend_ = nullptr;
-    TacticalBar *hudAllyBar_ = nullptr, *hudEnemyBar_ = nullptr, *hudSelfBar_ = nullptr;
+    TacticalBar *hudSelfBar_ = nullptr;
     QWidget *hudAllySquad_ = nullptr, *hudEnemySquad_ = nullptr;
     std::array<QLabel *, 4> hudAllyName_{}, hudEnemyName_{};
     std::array<QLabel *, 4> hudAllyHp_{}, hudEnemyHp_{};
@@ -256,5 +258,8 @@ private:
     QLabel *exchangeStatus_ = nullptr;
     QSpinBox *exchangeQty_ = nullptr;
     class QCheckBox *exchangeRemote_ = nullptr;
+    QPushButton *respawnButton_ = nullptr;
+    QTimer *exchangeStatusTimer_ = nullptr;
     int exchangeCmdType_ = 0;
+    int lastHudFontPx_ = -1;
 };

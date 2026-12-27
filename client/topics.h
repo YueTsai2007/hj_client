@@ -25,8 +25,18 @@ inline constexpr Spec kSpecs[] = {
     {"RadarInfoToClient", "雷达", 5, 1200},
     {"Buff", "增益", 3, 1500},
     {"GlobalSpecialMechanism", "特殊机制", 1, 3000},
-    {"Event", "事件", 1, 3000},
-    {"PenaltyInfo", "判罚", 1, 3000},
+    {"Event", "事件", 0, 3000},
+    {"PenaltyInfo", "判罚", 0, 3000},
+    {"RobotInjuryStat", "受伤统计", 1, 3000},
+    {"TechCoreMotionStateSync", "科技核心", 1, 3000},
+    {"RuneStatusSync", "能量机关", 1, 3000},
+    {"SentryStatusSync", "哨兵状态", 1, 3000},
+    {"DartSelectTargetStatusSync", "飞镖目标", 1, 3000},
+    {"SentryCtrlResult", "哨兵控制结果", 0, 3000},
+    {"RobotPathPlanInfo", "路径规划", 0, 3000},
+    {"MapClickInfo", "地图点击", 0, 3000},
+    {"CustomByteBlock", "自定义数据", 50, 800},
+    {"RobotPerformanceSelectionSync", "性能选择", 1, 3000},
 };
 
 inline int timeoutMs(const char *topic, int fallback = 3000) {
