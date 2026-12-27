@@ -261,6 +261,7 @@ void Window::updateAlert() {
 }
 
 void Window::refreshSummary() {
+    checkRespawnResult();
     updateCombatHud();
     if (exchangePanel_ && exchangePanel_->isVisible()) updateExchangePanel();
     if (topBar_) {

@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import sys
 import time
 
@@ -67,14 +68,65 @@ def combat_status(t):
     return dict(current_heat=heat, current_health=health, remaining_ammo=ammo)
 
 
+class RespawnDemo:
+    """单机演示：存活 6 秒，阵亡 10 秒。只在模拟主循环扣费。"""
+    cost = 60
+    duration = 10
+
+    def __init__(self, robot_id):
+        self.robot_id = str(robot_id)
+        self.requests = SimpleQueue()
+        self.gold = OVERRIDES["GlobalLogisticsStatus"]["remaining_economy"]
+        self.start = None
+        self.last_status = None
+
+    def receive(self, topic, data, client_id):
+        if (client_id == self.robot_id and topic == "CommonCommand"
+                and data.get("cmd_type") == 4 and data.get("param", 0) == 0):
+            self.requests.put(time.monotonic())
+
+    def update(self, server, now):
+        if self.start is None:
+            self.start = now
+        death = self.start + 6
+        elapsed = now - death
+        while not self.requests.empty():
+            sent = self.requests.get()
+            if death <= sent < death + self.duration and self.gold >= self.cost:
+                self.gold -= self.cost
+                print(f"买活成功，扣除 {self.cost}，余额 {self.gold}", flush=True)
+                self.start = now
+                elapsed = -6
+                break
+        if elapsed >= self.duration:
+            print(f"自然复活，余额 {self.gold}", flush=True)
+            self.start = now
+            elapsed = -6
+        dead = elapsed >= 0
+        status = dict(is_pending_respawn=dead, current_respawn_progress=max(0, int(elapsed)),
+                      total_respawn_progress=self.duration, can_free_respawn=False,
+                      can_pay_for_respawn=dead and self.gold >= self.cost,
+                      gold_cost_for_respawn=self.cost)
+        if status != self.last_status or now - self.last_sent >= 1:
+            server.send("RobotRespawnStatus", status)
+            server.send("GlobalLogisticsStatus", {**OVERRIDES["GlobalLogisticsStatus"],
+                                                  "remaining_economy": self.gold})
+            self.last_status = status
+            self.last_sent = now
+        return dead
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3333)
     parser.add_argument("--lib", type=Path, help="已编译的 librm2027c.so")
     parser.add_argument("--combat", action="store_true", help="以 10 Hz 循环模拟本机开火、受击和补给")
+    parser.add_argument("--respawn", action="store_true", help="模拟阵亡、金币买活和自然复活，包含战斗演示")
     parser.add_argument("--robot-id", type=int, default=3, help="本机机器人 ID，用于同步 --combat 血量/弹量下标")
     args = parser.parse_args()
+    if args.respawn:
+        args.combat = True
     if not 1 <= args.port <= 65535:
         parser.error("端口必须在 1 到 65535 之间")
     if not 0 < args.robot_id < 200 or args.robot_id % 100 not in SQUAD:
@@ -105,12 +157,17 @@ def main():
         dynamic["remaining_ammo"] = units["robot_bullets"][own_index]
 
     with Server(args.host, args.port) as server:
+        respawn = RespawnDemo(args.robot_id) if args.respawn else None
+        if respawn:
+            server.on_message(respawn.receive)
         tick = 0
         while True:
             if not server.subscribed_client_count:
                 tick = 0
             else:
                 for topic, meta in downlink.items():
+                    if respawn and topic in ("RobotRespawnStatus", "GlobalLogisticsStatus"):
+                        continue
                     if meta.triggered and tick % 10:
                         continue
                     if topic == "RobotPosition":
@@ -143,7 +200,11 @@ def main():
                 continue
             for _ in range(10):
                 if server.subscribed_client_count:
-                    dynamic.update(combat_status(time.monotonic()))
+                    now = time.monotonic()
+                    dead = respawn and respawn.update(server, now)
+                    dynamic.update(combat_status(now - respawn.start if respawn else now))
+                    if dead:
+                        dynamic.update(current_health=0, current_heat=0)
                     units["robot_health"][own_index] = dynamic["current_health"]
                     units["robot_bullets"][own_index] = dynamic["remaining_ammo"]
                     server.send("RobotDynamicStatus", dynamic)

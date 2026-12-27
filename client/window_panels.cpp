@@ -16,7 +16,7 @@
 #include <QMessageBox>
 
 void Window::buildExchangePanel() {
-    auto *panel = new FloatingPanel(QStringLiteral("弹丸兑换"), this);
+    auto *panel = new FloatingPanel(QStringLiteral("弹丸兑换 / 买活"), this);
     panel->setBackdropSource(combatVideo_);
     exchangePanel_ = panel;
     panel->hide();
@@ -105,7 +105,8 @@ void Window::buildExchangePanel() {
     respawn->setStyleSheet(QStringLiteral(
         "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,28),stop:1 rgba(43,58,77,150));"
         "color:#ffd9a0;border:1px solid rgba(232,163,61,110);border-radius:10px;padding:8px 14px;}"
-        "QPushButton:hover{background:rgba(232,163,61,68);border-color:#ffc971;}"));
+        "QPushButton:hover{background:rgba(232,163,61,68);border-color:#ffc971;}"
+        "QPushButton:disabled{color:#98a6b5;background:#222e3a;border-color:#40505e;}"));
     connect(respawn, &QPushButton::clicked, this, &Window::sendRespawn);
     buttons->addWidget(respawn);
     buttons->addStretch();
@@ -152,12 +153,10 @@ void Window::updateExchangePanel() {
     exchangeGold_->setText(number(messageFields("GlobalLogisticsStatus"), "remainingEconomy"));
     exchangeQty_->setEnabled(exchangeCmdType_ != 0);
     if (exchangeCmdType_ == 0) exchangeHint_->setText(QStringLiteral("英雄=42mm，步兵=17mm；其他兵种不支持"));
-    if (respawnButton_) {
-        const auto respawn = messageFields("RobotRespawnStatus");
-        const bool canPay = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
-        const bool pending = respawn.value(QStringLiteral("isPendingRespawn")).toBool(false);
-        respawnButton_->setEnabled(canPay && pending);
-    }
+    QString reason;
+    const int cost = respawnCost(reason);
+    respawnButton_->setEnabled(cost >= 0);
+    respawnButton_->setText(cost >= 0 ? QStringLiteral("立即买活 · %1 金币").arg(cost) : reason);
     // 刷新只更新数值，不覆盖提示/结果（避免“发送成功”被立刻刷掉）
 }
 
@@ -197,25 +196,56 @@ void Window::buildModulePanelDock() {
     modulePanelDock_->hide();
 }
 
+int Window::respawnCost(QString &reason) {
+    const auto status = messageFields("RobotRespawnStatus");
+    const auto pending = status.value("isPendingRespawn");
+    const int cost = status.value("goldCostForRespawn").toInt(-1);
+    if (!client_ || !connected_) reason = QStringLiteral("买活 · 未连接");
+    else if (respawnSentAt_ >= 0) reason = QStringLiteral("等待复活确认");
+    else if (!pending.isBool()) reason = QStringLiteral("等待复活状态");
+    else if (!pending.toBool()) reason = QStringLiteral("无需买活");
+    else if (status.value("canFreeRespawn").toBool()) reason = QStringLiteral("可免费复活");
+    else if (!status.value("canPayForRespawn").toBool()) reason = QStringLiteral("暂不允许买活");
+    else if (cost < 0) reason = QStringLiteral("等待买活费用");
+    else return cost;
+    return -1;
+}
+
+void Window::checkRespawnResult() {
+    if (respawnSentAt_ < 0) return;
+    QString result;
+    bool revived = false;
+    if (!connected_ || connectionEpoch_ != respawnEpoch_) {
+        result = QStringLiteral("连接变化，买活结果未知");
+    } else if (latestRecord("RobotRespawnStatus").receivedTick > respawnSentAt_ &&
+               latestRecord("RobotDynamicStatus").receivedTick > respawnSentAt_ &&
+               !messageFields("RobotRespawnStatus").value("isPendingRespawn").toBool(true) &&
+               messageFields("RobotDynamicStatus").value("currentHealth").toInt() > 0) {
+        revived = true;
+        result = QStringLiteral("已复活 · 服务器状态已更新");
+    } else if (monotonicMs() - respawnSentAt_ >= 5000) {
+        result = QStringLiteral("尚未确认复活，请核对状态");
+    } else {
+        return;
+    }
+    respawnSentAt_ = -1;
+    addEvent(result);
+    showExchangeStatus(result, QColor(revived ? "#7fe0a8" : "#ff8a1f"));
+}
+
 void Window::sendRespawn() {
-    if (!client_) return;
     const auto epoch = connectionEpoch_;
-    const auto currentCost = [this] {
-        const auto status = messageFields("RobotRespawnStatus");
-        if (!status.value(QStringLiteral("isPendingRespawn")).toBool() ||
-            !status.value(QStringLiteral("canPayForRespawn")).toBool()) return -1;
-        return status.value(QStringLiteral("goldCostForRespawn")).toInt(-1);
-    };
-    const int gold = currentCost();
+    QString reason;
+    const int gold = respawnCost(reason);
     if (gold < 0) {
-        showExchangeStatus(QStringLiteral("当前不可买活：需处于待复活且允许金币复活"), QColor("#ff8a1f"));
+        showExchangeStatus(reason, QColor("#ff8a1f"));
         return;
     }
     const QString prompt = QStringLiteral("确认花费 %1 金币立即买活？").arg(gold);
     if (QMessageBox::question(this, QStringLiteral("买活确认"), prompt,
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
         return;
-    if (!client_ || connectionEpoch_ != epoch || currentCost() != gold) {
+    if (connectionEpoch_ != epoch || respawnCost(reason) != gold) {
         showExchangeStatus(QStringLiteral("买活状态或费用已变化，请重新确认"), QColor("#ff8a1f"));
         return;
     }
@@ -223,9 +253,12 @@ void Window::sendRespawn() {
     command->cmd_type = 4;   // 协议：兑换立即复活
     command->param = 0;
     if (client_->send(std::move(command))) {
+        respawnSentAt_ = monotonicMs();
+        respawnEpoch_ = epoch;
+        updateExchangePanel();
         addEvent(QStringLiteral("买活请求已发送"));
-        showExchangeStatus(QStringLiteral("✔ 已发送：兑换立即复活"), QColor("#7fe0a8"));
+        showExchangeStatus(QStringLiteral("买活请求已发送，等待复活确认"), QColor("#ffc46a"));
     } else {
-        showExchangeStatus(QStringLiteral("✘ 买活发送失败（未连接）"), QColor("#ff8a1f"));
+        showExchangeStatus(QStringLiteral("买活发送失败，请检查连接或发送频率"), QColor("#ff8a1f"));
     }
 }
