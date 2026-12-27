@@ -250,6 +250,14 @@ void Window::setupUi() {
         auto settings = preferences();
         settings.setValue("view/crosshair", on);
     });
+    auto *reduceMotionToggle = options->addAction(QStringLiteral("减少动画"));
+    reduceMotionToggle->setCheckable(true);
+    ui_theme::reduceMotion = preferences().value("view/reduceMotion", false).toBool();
+    reduceMotionToggle->setChecked(ui_theme::reduceMotion);
+    connect(reduceMotionToggle, &QAction::toggled, this, [this](bool on) {
+        ui_theme::reduceMotion = on;
+        preferences().setValue("view/reduceMotion", on);
+    });
     auto *dataViewAction = toolbar->addAction(QStringLiteral("作战视图  F3"));
     dataViewAction->setShortcut(QKeySequence(Qt::Key_F3));
     dataViewAction->setAutoRepeat(false);

@@ -39,32 +39,71 @@ private:
     std::function<void(const QRectF &)> handler_;
 };
 
-// 悍匠动态战术准星：中心细十字 + 琥珀金中心点 + 外环双弧仪（左热量 / 右血量，带齿轮刻度）。
-class Crosshair : public QWidget {
+// 数据驱动的动画基类：仅在动画未结束时运行定时器，静止时不产生重绘。
+class MotionWidget : public QWidget {
+public:
+    explicit MotionWidget(QWidget *parent = nullptr);
+
+protected:
+    void hideEvent(QHideEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void wake();
+    // 推进 dt 秒，返回是否还需要下一帧
+    virtual bool advance(qreal dt) = 0;
+    virtual void snapToTarget() = 0;
+    static bool approach(qreal &value, qreal target, qreal dt, qreal tau);
+
+private:
+    QTimer *motionTimer_ = nullptr;
+    QElapsedTimer motionClock_;
+};
+
+// 扩张时只移动十字臂，瞄点不动。
+class Crosshair : public MotionWidget {
 public:
     explicit Crosshair(QWidget *parent = nullptr);
     void setHealthRatio(qreal hpRatio);
+    void kick();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    bool advance(qreal dt) override;
+    void snapToTarget() override;
 
 private:
     qreal hpRatio_ = -1.0;
+    qreal hpShown_ = -1.0;
+    qreal hpTrail_ = -1.0;
+    qreal trailHold_ = 0.0;
+    qreal spread_ = 0.0;
 };
 
 // 准星两侧读数：左侧分段热量弧与当前热量，右侧弹量；热量接近上限时变橙并显示警告图标。
-class AimReadout : public QWidget {
+// 热量弧的半透明段表示未来 1 秒会冷却掉的部分。
+class AimReadout : public MotionWidget {
 public:
     explicit AimReadout(QWidget *parent = nullptr);
-    void setData(const QString &ammo, const QString &heat, qreal heatRatio);
+    void setData(const QString &ammo, const QString &heat, qreal heatRatio, qreal cooldownRatio, bool lowAmmo);
+    void kick();
+    void showDamage(int amount);
     void setMetrics(qreal scale, int crosshairSide);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    bool advance(qreal dt) override;
+    void snapToTarget() override;
 
 private:
+    int damage_ = 0;
+    qreal damageAge_ = 0.0;
     QString ammo_{"--"}, heat_{"--"};
     qreal heatRatio_ = -1.0;
+    qreal heatShown_ = -1.0;
+    qreal cooldownRatio_ = 0.0;
+    qreal pulsePhase_ = 0.0;
+    qreal recoil_ = 0.0;
+    qreal lowAmmoFlash_ = 0.0;
+    bool lowAmmo_ = false;
     qreal scale_ = 1.0;
     int crosshairSide_ = 156;
 };
