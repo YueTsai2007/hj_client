@@ -5,17 +5,33 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QRadialGradient>
+#include <QString>
 #include <cmath>
+
+namespace {
+qreal readCal(const char *name, qreal fallback, qreal lo, qreal hi) {
+    bool ok = false;
+    const qreal value = qEnvironmentVariable(name, QString::number(fallback)).toDouble(&ok);
+    if (!ok || !std::isfinite(value)) return fallback;
+    return qBound(lo, value, hi);
+}
+}
 
 Map::Map(QWidget *parent) : QWidget(parent) {
     setMinimumSize(185, 115);
     // 上赛场后可用环境变量微调底图偏置（单位：画布像素，900×482 坐标系）
-    calX_ = qEnvironmentVariable("HJ_MAP_CAL_X", "0").toDouble();
-    calY_ = qEnvironmentVariable("HJ_MAP_CAL_Y", "0").toDouble();
-    calW_ = qEnvironmentVariable("HJ_MAP_CAL_W", "0").toDouble();
-    calH_ = qEnvironmentVariable("HJ_MAP_CAL_H", "0").toDouble();
+    calX_ = readCal("HJ_MAP_CAL_X", 0, -200, 200);
+    calY_ = readCal("HJ_MAP_CAL_Y", 0, -200, 200);
+    calW_ = readCal("HJ_MAP_CAL_W", 0, -400, 400);
+    calH_ = readCal("HJ_MAP_CAL_H", 0, -200, 200);
 }
 void Map::flip() { flipped_ = !flipped_; schematic_ = {}; update(); }
+void Map::setMirror(bool mirror) {
+    if (mirror_ == mirror) return;
+    mirror_ = mirror;
+    schematic_ = {};
+    update();
+}
 void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
     const uint number = id % 100;
     if (id > 107 ||
@@ -24,7 +40,7 @@ void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
         return;
     auto &robot = robots_[id];
     robot.position = position;
-    robot.yaw = yaw;
+    if (!std::isnan(yaw)) robot.yaw = yaw;
     robot.age.start();
     update();
 }
@@ -44,6 +60,7 @@ void Map::expireRobotPositions() {
 }
 
 void Map::setStatus(uint ownId, const std::vector<uint32_t> &health, const std::vector<uint32_t> &maxHealth) {
+    if (ownId_ == ownId && health_ == health && maxHealth_ == maxHealth) return;
     ownId_ = ownId;
     health_ = health;
     maxHealth_ = maxHealth;
@@ -78,31 +95,61 @@ void Map::paintEvent(QPaintEvent *) {
     for (auto it = robots_.cbegin(); it != robots_.cend(); ++it) {
         const auto position = it->position;
         const qreal nx = (flipped_ != mirror_) ? 1.0 - position.x() : position.x();
+        const qreal ny = flipped_ ? position.y() : (1.0 - position.y());
         const auto point = fieldOrigin + QPointF(nx * fieldWidth + calX_ * fit,
-                                                 (1.0 - position.y()) * fieldHeight + calY_ * fit);
+                                                 ny * fieldHeight + calY_ * fit);
+        qreal yaw = it->yaw;
+        if (!std::isnan(yaw)) {
+            if (flipped_) yaw += 180.0;
+            if (mirror_) yaw = -yaw;
+        }
         const uint id = it.key();
         const int index = numberOrder.indexOf(static_cast<int>(id % 100));
-        const size_t hpIndex = static_cast<size_t>((id >= 100 ? 4 : 0) + qMax(0, index));
-        const uint hp = hpIndex < health_.size() ? health_[hpIndex] : 0;
-        const uint maxHp = hpIndex < maxHealth_.size() ? maxHealth_[hpIndex] : 0;
+        const bool isOwnSide = (ownId_ >= 100) ? (id >= 100) : (id < 100);
+        const size_t hpIndex = static_cast<size_t>((isOwnSide ? 0 : 4) + qMax(0, index));
+        const bool hasHealth = index >= 0 && hpIndex < health_.size();
+        const uint hp = hasHealth ? health_[hpIndex] : 0;
+        const uint maxHp = index >= 0 && hpIndex < maxHealth_.size() ? maxHealth_[hpIndex] : 0;
+        const bool dead = hasHealth && hp == 0;
         const bool self = ownId_ != 0 && id == ownId_;
         // 自己用绿色（最醒目）；其余按编号阵营取红/蓝
         const QColor fill = self ? QColor("#7fe0a8") : (id >= 100 ? QColor("#3ea8ff") : QColor("#ff5a67"));
 
-        // 朝向箭头（有 yaw 时按角度旋转，无则朝上）
-        painter.save();
-        painter.translate(point);
-        if (!std::isnan(it->yaw)) painter.rotate(it->yaw);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(fill);
-        painter.drawPolygon(QPolygonF(QVector<QPointF>{QPointF(0, -radius * 1.9),
-                                                       QPointF(-radius * 0.55, -radius * 1.05),
-                                                       QPointF(radius * 0.55, -radius * 1.05)}));
-        painter.restore();
+        // 己方视野扇形锥（FOV Cone，基于 yaw 朝向；阵亡时不显示）
+        if (self && !dead) {
+            painter.save();
+            painter.translate(point);
+            if (!std::isnan(yaw)) painter.rotate(yaw);
+            const qreal coneR = radius * 5.2;
+            QRadialGradient coneGrad(QPointF(0, 0), coneR);
+            coneGrad.setColorAt(0.0, QColor(92, 230, 160, 105));
+            coneGrad.setColorAt(0.65, QColor(92, 230, 160, 38));
+            coneGrad.setColorAt(1.0, QColor(92, 230, 160, 0));
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(coneGrad);
+            // Qt drawPie 0° 在 3 点钟，逆时针为正；朝上为 90°，宽 64°
+            painter.drawPie(QRectF(-coneR, -coneR, coneR * 2.0, coneR * 2.0), (90 - 32) * 16, 64 * 16);
+            painter.restore();
+        }
 
-        // 机体圆点（自己不变大，只靠颜色区分）
-        painter.setPen(QPen(QColor(255, 255, 255, 170), qMax(1.0, radius * 0.14)));
-        painter.setBrush(fill);
+        // 朝向箭头（有 yaw 时按角度旋转，无则朝上；阵亡时不显示）
+        if (!dead) {
+            painter.save();
+            painter.translate(point);
+            if (!std::isnan(yaw)) painter.rotate(yaw);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(fill);
+            painter.drawPolygon(QPolygonF(QVector<QPointF>{QPointF(0, -radius * 1.9),
+                                                           QPointF(-radius * 0.55, -radius * 1.05),
+                                                           QPointF(radius * 0.55, -radius * 1.05)}));
+            painter.restore();
+        }
+
+        // 机体圆点（阵亡灰化，自己不变大，只靠颜色区分）
+        painter.save();
+        if (dead) painter.setOpacity(0.45);
+        painter.setPen(QPen(dead ? QColor(255, 90, 103, 180) : QColor(255, 255, 255, 170), qMax(1.0, radius * 0.14)));
+        painter.setBrush(dead ? QColor("#596573") : fill);
         painter.drawEllipse(point, radius, radius);
         // 编号：始终绘制，字号不小于 8px，加深色描边保证小地图上也看得清
         {
@@ -117,15 +164,19 @@ void Map::paintEvent(QPaintEvent *) {
             painter.drawText(textRect, Qt::AlignCenter, QString::number(id % 100));
         }
 
-        // 血条
+        // 血条（低血量 ≤ 30% 时使用亮金色警示）
         if (maxHp > 0) {
             const QRectF bar(point.x() - barWidth / 2, point.y() + radius + 1.5, barWidth, barHeight);
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(0, 0, 0, 150));
             painter.drawRoundedRect(bar.adjusted(-0.5, -0.5, 0.5, 0.5), 1, 1);
-            painter.setBrush(fill);
-            painter.drawRoundedRect(QRectF(bar.left(), bar.top(), barWidth * qMin(1.0, double(hp) / maxHp), barHeight), 1, 1);
+            if (!dead) {
+                const double ratio = qMin(1.0, double(hp) / maxHp);
+                painter.setBrush(ratio <= 0.30 ? QColor("#ffc971") : fill);
+                painter.drawRoundedRect(QRectF(bar.left(), bar.top(), barWidth * ratio, barHeight), 1, 1);
+            }
         }
+        painter.restore();
     }
 }
 
@@ -152,6 +203,26 @@ void Map::paintSchematic(QPainter &p) {
         p.scale(-1, 1);
     }
 
+    QPixmap field(":/images/field.png");
+    if (!field.isNull()) {
+        const QRectF target(10, 8, 880, 466);
+        const QSize targetSize = target.size().toSize();
+        const QPixmap scaled = field.scaled(targetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const QRectF source((scaled.width() - targetSize.width()) / 2.0,
+                            (scaled.height() - targetSize.height()) / 2.0,
+                            targetSize.width(), targetSize.height());
+        p.setOpacity(0.92);
+        p.drawPixmap(target, scaled, source);
+        p.setOpacity(1.0);
+        p.fillRect(target, QColor(6, 12, 18, 76));
+        p.setPen(QPen(QColor(232, 163, 61, 150), 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(target);
+        p.setPen(QPen(QColor(232, 163, 61, 80), 2, Qt::DashLine));
+        p.drawLine(QPointF(450, target.top()), QPointF(450, target.bottom()));
+        p.restore();
+    } else {
+    // 官方底图缺失时回退到手绘场地结构
     // 网格
     p.setPen(QPen(QColor(72, 97, 106, 55), 1));
     for (int x = 0; x <= 900; x += 36) p.drawLine(x, 0, x, 482);
@@ -251,26 +322,8 @@ void Map::paintSchematic(QPainter &p) {
         p.setBrush(b.fill);
         p.drawPolygon(hexagon(b.c, 34));
     }
-    // 官方场地渲染图（压暗抽象化）作为底图，覆盖手绘结构，只保留轮廓与中线
-    QPixmap field(":/images/field.png");
-    if (!field.isNull()) {
-        const QRectF target(10, 8, 880, 466);
-        const QSize targetSize = target.size().toSize();
-        const QPixmap scaled = field.scaled(targetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        const QRectF source((scaled.width() - targetSize.width()) / 2.0,
-                            (scaled.height() - targetSize.height()) / 2.0,
-                            targetSize.width(), targetSize.height());
-        p.setOpacity(0.92);
-        p.drawPixmap(target, scaled, source);
-        p.setOpacity(1.0);
-        p.fillRect(target, QColor(6, 12, 18, 76));
-        p.setPen(QPen(QColor(232, 163, 61, 150), 2));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(target);
-        p.setPen(QPen(QColor(232, 163, 61, 80), 2, Qt::DashLine));
-        p.drawLine(QPointF(450, target.top()), QPointF(450, target.bottom()));
-    }
     p.restore();
+    }
 
     // 中央 Logo 水印
     const int mark = qMin(width(), height()) * 2 / 3;
@@ -286,7 +339,8 @@ void Map::paintSchematic(QPainter &p) {
     p.drawLine(m, height() - m - L, m, height() - m); p.drawLine(m, height() - m, m + L, height() - m);
     p.drawLine(width() - m, height() - m - L, width() - m, height() - m); p.drawLine(width() - m, height() - m, width() - m - L, height() - m);
 
-    // 底部说明胶囊
+    // 底部说明胶囊（紧凑小地图下隐藏，避免遮挡场地）
+    if (height() < 240) return;
     const QString note = property("demoMode").toBool() ? QStringLiteral("模拟坐标") : QStringLiteral("坐标待校准");
     QFont f = font(); f.setPointSize(9); p.setFont(f);
     const QRect tr = p.fontMetrics().boundingRect(note).adjusted(-10, -4, 10, 4);

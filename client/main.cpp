@@ -1,6 +1,7 @@
 #include "window.h"
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QKeyEvent>
 #include <QTimer>
 
 int main(int argc, char **argv) {
@@ -37,6 +38,12 @@ int main(int argc, char **argv) {
             const int w = qEnvironmentVariableIntValue("HJ_WIN_W");
             const int h = qEnvironmentVariableIntValue("HJ_WIN_H");
             if (w > 0 && h > 0) window.resize(w, h);
+            if (qEnvironmentVariableIntValue("HJ_COMBAT_MAP") == 1) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_F2, Qt::NoModifier);
+                QKeyEvent release(QEvent::KeyRelease, Qt::Key_F2, Qt::NoModifier);
+                QApplication::sendEvent(&window, &press);
+                QApplication::sendEvent(&window, &release);
+            }
             QTimer::singleShot(500, &app, [&window, &app, snapshot] {
                 qWarning("[snapshot] window size %dx%d", window.width(), window.height());
                 window.grab().save(snapshot);

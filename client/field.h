@@ -13,4 +13,12 @@ inline constexpr double kWidthM = 15.0;    // 短边
 inline double normX(double metersX) { return metersX / kLengthM; }
 inline double normY(double metersY) { return metersY / kWidthM; }
 
+// 协议坐标一律按米换算；越界返回 false，调用方丢弃该点。
+inline bool toNormalized(double metersX, double metersY, double *nx, double *ny) {
+    if (!nx || !ny) return false;
+    *nx = normX(metersX);
+    *ny = normY(metersY);
+    return *nx >= 0.0 && *nx <= 1.0 && *ny >= 0.0 && *ny <= 1.0;
+}
+
 } // namespace field
