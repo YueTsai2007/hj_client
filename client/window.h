@@ -223,8 +223,7 @@ private:
     struct ActiveBuff {
         int type = 0;
         int level = 0;
-        int leftSec = 0;
-        int maxSec = 0;
+        qint64 leftSec = 0;
         qint64 tick = 0;
     };
     std::map<int, ActiveBuff> ownBuffs_;
@@ -235,7 +234,7 @@ private:
     bool lowHpAlerted_ = false;
     int lastRuneStatus_ = -1;
     int lastDartOpen_ = -1;
-    std::array<int, 11> lastModuleStates_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
+    std::array<int, 10> lastModuleStates_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
     bool focusMode_ = false;
     QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudLeftScore_ = nullptr, *hudRightScore_ = nullptr;
     HudCard *hudOutpostAllyCard_ = nullptr, *hudOutpostEnemyCard_ = nullptr;

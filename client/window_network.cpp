@@ -204,7 +204,7 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
             if (!self->isAlive() || !self->isCurrent(record) || !record.error.empty()) return;
             const auto &fields = record.fields;
             const int eventId = fields.value(QStringLiteral("eventId")).toInt(-1);
-            const QString param = fieldValue(fields, "param");
+            const QString param = fields.value("param").toString();
             bool showBanner = false;
             QString tag;
             QColor accent;
@@ -298,14 +298,16 @@ void Window::start(const QString &host, quint16 port, const QString &id, quint16
                 || (ownId > 0 && data.robot_id == ownId)
                 || (self->ownSide_ < 0 && self->number_ > 0 && data.robot_id % 100 == self->number_);
             if (!isOwn) return;
-            if (data.buff_level == 0 || data.buff_left_time == 0) {
+            if (!record.fields.contains("buffType") || data.buff_type < 1 || data.buff_type > 7) return;
+            const bool hasLevel = record.fields.contains("buffLevel");
+            const bool hasTime = record.fields.contains("buffLeftTime");
+            if ((hasLevel && data.buff_level == 0 && data.buff_type != 6) || (hasTime && data.buff_left_time == 0)) {
                 self->ownBuffs_.erase(static_cast<int>(data.buff_type));
-            } else {
+            } else if (hasLevel && hasTime) {
                 self->ownBuffs_[static_cast<int>(data.buff_type)] = ActiveBuff{
                     static_cast<int>(data.buff_type),
                     data.buff_level,
-                    static_cast<int>(data.buff_left_time),
-                    static_cast<int>(data.buff_max_time),
+                    data.buff_left_time,
                     record.receivedTick
                 };
             }

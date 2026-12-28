@@ -291,7 +291,7 @@ void AimReadout::paintEvent(QPaintEvent *) {
     p.setOpacity(1.0);
 }
 
-// ---------------- ModuleStrip (Embedded 11 Micro-Capsules, 2 Rows) ----------------
+// ---------------- ModuleStrip (Embedded 10 Micro-Capsules, 2 Rows) ----------------
 
 ModuleStrip::ModuleStrip(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -308,7 +308,7 @@ ModuleStrip::ModuleStrip(QWidget *parent) : QWidget(parent) {
     blinkTimer_->start();
 }
 
-void ModuleStrip::setStates(const std::array<int, 11> &states) {
+void ModuleStrip::setStates(const std::array<int, 10> &states) {
     if (states_ == states) return;
     states_ = states;
     update();
@@ -319,8 +319,8 @@ int ModuleStrip::rowCount() const {
 }
 
 void ModuleStrip::paintEvent(QPaintEvent *) {
-    static const char *labels[11] = {"电源", "主控", "电容", "图传", "装甲", "RFID",
-                                     "灯带", "小发", "大发", "UWB", "42mm"};
+    static const char *labels[10] = {"电源", "主控", "电容", "图传", "装甲", "RFID",
+                                     "灯带", "小发", "大发", "UWB"};
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 

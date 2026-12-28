@@ -1,5 +1,6 @@
 #include "window.h"
 #include "hud_helpers.h"
+#include "match_rules.h"
 #include "window_helpers.h"
 #include "combat_view.h"
 #include "ui_theme.h"
@@ -352,34 +353,26 @@ void Window::updateMechanismHud(const QColor &allyColor, const QColor &enemyColo
     if (hudTelemetryBody_) {
         const qint64 now = monotonicMs();
         for (auto it = ownBuffs_.begin(); it != ownBuffs_.end();) {
-            const qint64 ttl = qMax<qint64>(3500, static_cast<qint64>(it->second.leftSec) * 1000LL + 2500);
-            if (now - it->second.tick > ttl) it = ownBuffs_.erase(it);
-            else ++it;
+            const auto &buff = it->second;
+            const qint64 age = now - buff.tick;
+            if (age > dataTimeoutMs("Buff") || age >= buff.leftSec * 1000)
+                it = ownBuffs_.erase(it);
+            else
+                ++it;
         }
-        auto buffName = [](int type) -> QString {
-            switch (type) {
-            case 1: return QStringLiteral("回血增益");
-            case 2: return QStringLiteral("冷却加速");
-            case 3: return QStringLiteral("防御增益");
-            case 4: return QStringLiteral("负防御");
-            case 5: return QStringLiteral("攻击增益");
-            case 6: return QStringLiteral("地形跨越");
-            case 7: return QStringLiteral("高地增益");
-            default: return QStringLiteral("增益 #%1").arg(type);
-            }
-        };
         QString html = QStringLiteral("<table width='100%' cellspacing='1'>");
         int buffCount = 0;
         for (const auto &kv : ownBuffs_) {
             if (buffCount >= 3) break;
             const auto &b = kv.second;
             const qint64 elapsedSec = qMax<qint64>(0, (now - b.tick) / 1000);
-            const int remSec = qMax(0, b.leftSec - static_cast<int>(elapsedSec));
-            const QString col = b.type == 4 ? ui_theme::kWarn.name() : QStringLiteral("#5ce6a0");
+            const qint64 remSec = b.leftSec - elapsedSec;
+            const QString col = b.type == 2 && b.level < 0 ? ui_theme::kWarn.name() : QStringLiteral("#5ce6a0");
             html += QStringLiteral(
                 "<tr><td style='color:#c6d5e3;font-size:%5px'>%1</td>"
-                "<td align='right'><b style='color:%2;font-size:%6px'>Lv.%3 · %4s</b></td></tr>")
-                .arg(buffName(b.type), col).arg(b.level).arg(remSec).arg(hudPixels(12)).arg(hudPixels(15));
+                "<td align='right'><b style='color:%2;font-size:%6px'>%3 · %4s</b></td></tr>")
+                .arg(match_rules::buffName(b.type, b.level), col, match_rules::buffValue(b.type, b.level))
+                .arg(remSec).arg(hudPixels(12)).arg(hudPixels(15));
             ++buffCount;
         }
         html += QStringLiteral("</table>");
@@ -431,11 +424,9 @@ void Window::updateMechanismHud(const QColor &allyColor, const QColor &enemyColo
         if (coreObj.value(QStringLiteral("basicState")).isDouble()) {
             const int st = coreObj.value(QStringLiteral("basicState")).toInt();
             switch (st) {
-            case 0: coreLabel = QStringLiteral("待机"); break;
-            case 1: coreLabel = QStringLiteral("未装配"); break;
-            case 2: coreLabel = QStringLiteral("装配准备"); break;
-            case 3: coreLabel = QStringLiteral("装配中"); break;
-            case 4: coreLabel = QStringLiteral("装配完成"); break;
+            case 1: coreLabel = QStringLiteral("初始位置"); break;
+            case 2: coreLabel = QStringLiteral("运动中"); break;
+            case 3: coreLabel = QStringLiteral("已到位"); break;
             default: coreLabel = QStringLiteral("状态 %1").arg(st); break;
             }
             const int rem = coreObj.value(QStringLiteral("remainTimeAll")).toInt(0);
@@ -445,35 +436,36 @@ void Window::updateMechanismHud(const QColor &allyColor, const QColor &enemyColo
         if (runeObj.value(QStringLiteral("runeStatus")).isDouble()) {
             const int st = runeObj.value(QStringLiteral("runeStatus")).toInt();
             switch (st) {
-            case 0:
             case 1: runeLabel = QStringLiteral("未激活"); break;
-            case 2: runeLabel = QStringLiteral("可激活"); break;
+            case 2: runeLabel = QStringLiteral("正在激活"); break;
             case 3: runeLabel = QStringLiteral("已激活"); break;
             default: runeLabel = QStringLiteral("状态 %1").arg(st); break;
             }
             const int arms = runeObj.value(QStringLiteral("activatedArms")).toInt(0);
             if (arms > 0) runeLabel += QStringLiteral(" (%1臂)").arg(arms);
-            if (st != lastRuneStatus_ && (st >= 2 || lastRuneStatus_ >= 2)) {
+            if (st >= 1 && st <= 3 && st != lastRuneStatus_ && (st >= 2 || lastRuneStatus_ >= 2)) {
                 QString desc;
                 QColor col = ui_theme::kCyan;
-                if (st == 2) { desc = QStringLiteral("能量机关进入可激活状态"); col = ui_theme::kGoldLight; }
+                if (st == 2) { desc = QStringLiteral("能量机关正在激活"); col = ui_theme::kGoldLight; }
                 else if (st == 3) { desc = QStringLiteral("能量机关已激活生效"); col = ui_theme::kGreen; }
                 else { desc = QStringLiteral("能量机关恢复待机"); col = ui_theme::kCyan; }
                 addEvent(desc, st == 2 || st == 3, QStringLiteral("机关"), col);
             }
-            lastRuneStatus_ = st;
+            if (st >= 1 && st <= 3) lastRuneStatus_ = st;
         }
         const auto dartObj = messageFields("DartSelectTargetStatusSync");
         if (dartObj.value(QStringLiteral("open")).isDouble()) {
-            const int open = dartObj.value(QStringLiteral("open")).toInt() != 0 ? 1 : 0;
-            if (open != lastDartOpen_ && (open == 1 || lastDartOpen_ == 1)) {
-                const QString target = hud::number(dartObj, "targetId", QStringLiteral("--"));
-                const QString msg = open == 1
-                    ? QStringLiteral("飞镖发射闸门开启 · 当前目标 %1").arg(target)
-                    : QStringLiteral("飞镖发射闸门已关闭");
-                addEvent(msg, open == 1, QStringLiteral("飞镖"), open == 1 ? ui_theme::kGoldLight : ui_theme::kCyan);
+            const int open = dartObj.value(QStringLiteral("open")).toInt(-1);
+            if (open >= 0 && open <= 2 && open != lastDartOpen_) {
+                if (open != 0 || lastDartOpen_ > 0) {
+                    const QString target = hud::number(dartObj, "targetId", QStringLiteral("--"));
+                    const QString msg = open == 0 ? QStringLiteral("飞镖发射闸门已关闭")
+                        : open == 1 ? QStringLiteral("飞镖发射闸门开启中 · 当前目标 %1").arg(target)
+                                    : QStringLiteral("飞镖发射闸门已开启 · 当前目标 %1").arg(target);
+                    addEvent(msg, open > 0, QStringLiteral("飞镖"), open > 0 ? ui_theme::kGoldLight : ui_theme::kCyan);
+                }
+                lastDartOpen_ = open;
             }
-            lastDartOpen_ = open;
         }
         html += QStringLiteral(
             "<tr><td style='color:#c6d5e3;font-size:%3px'>科技核心</td><td align='right'><b style='color:#3ce8ff;font-size:%4px'>%1</b></td></tr>"

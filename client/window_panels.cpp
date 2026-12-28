@@ -1,4 +1,5 @@
 #include "window.h"
+#include "match_rules.h"
 #include "window_helpers.h"
 #include "floating_panel.h"
 #include "video_view.h"
@@ -20,7 +21,7 @@ void Window::buildExchangePanel() {
     panel->setBackdropSource(combatVideo_);
     exchangePanel_ = panel;
     panel->hide();
-    panel->resize(520, 445);
+    panel->resize(520, 490);
 
     auto *layout = panel->body();
     layout->setContentsMargins(4, 0, 4, 0);
@@ -40,7 +41,7 @@ void Window::buildExchangePanel() {
         grid->addWidget(value, row, 1);
     };
     addRow(0, QStringLiteral("已有弹量"), exchangeOwned_);
-    addRow(1, QStringLiteral("可兑换上限"), exchangeLimit_);
+    addRow(1, QStringLiteral("可兑换弹量"), exchangeLimit_);
     addRow(2, QStringLiteral("当前金币"), exchangeGold_);
     layout->addLayout(grid);
     auto *qtyRow = new QHBoxLayout;
@@ -48,7 +49,7 @@ void Window::buildExchangePanel() {
     qtyLabel->setStyleSheet(QStringLiteral("color:#8da0b3;font-size:12px;"));
     exchangeQty_ = new QSpinBox(exchangePanel_);
     exchangeQty_->setRange(0, 1000);
-    exchangeQty_->setSingleStep(role_ == Role::Infantry ? 10 : 1);
+    exchangeQty_->setSingleStep(match_rules::ammoStep(role_ == Role::Infantry, false));
     exchangeQty_->setValue(100);
     exchangeQty_->setSuffix(QStringLiteral(" 发"));
     exchangeQty_->setStyleSheet(QStringLiteral(
@@ -61,26 +62,35 @@ void Window::buildExchangePanel() {
     // 一键快捷弹量胶囊按钮（赛场免微调）
     auto *quickRow = new QHBoxLayout;
     quickRow->setSpacing(6);
+    QPushButton *smallPreset = nullptr;
     for (int preset : {50, 100, 200}) {
         auto *btn = new QPushButton(QStringLiteral("+%1 发").arg(preset), panel);
         btn->setStyleSheet(QStringLiteral(
             "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,34),stop:1 rgba(232,163,61,42));"
             "color:#ffc971;border:1px solid rgba(255,201,113,120);border-radius:9px;padding:5px 12px;font-size:12px;font-weight:700;}"
+            "QPushButton:disabled{color:#8da0b3;background:transparent;border-color:#40505e;}"
             "QPushButton:hover{background:rgba(232,163,61,88);border-color:#ffd9a0;}"));
         connect(btn, &QPushButton::clicked, this, [this, preset] {
             if (exchangeQty_) exchangeQty_->setValue(qMin(exchangeQty_->maximum(), exchangeQty_->value() + preset));
         });
+        if (preset == 50) smallPreset = btn;
         quickRow->addWidget(btn);
     }
     quickRow->addStretch();
     layout->addLayout(quickRow);
     exchangeRemote_ = new QCheckBox(QStringLiteral("远程兑换允许发弹量"), panel);
-    connect(exchangeRemote_, &QCheckBox::toggled, this, [this](bool remote) {
-        exchangeQty_->setSingleStep(!remote && role_ == Role::Infantry ? 10 : 1);
-    });
     exchangeRemote_->setStyleSheet(QStringLiteral("color:#8da0b3;font-size:13px;"));
     layout->addWidget(exchangeRemote_);
-    exchangeHint_ = new QLabel(QStringLiteral("普通 17mm 兑换数量须为 10 的倍数"), exchangePanel_);
+    exchangeHint_ = new QLabel(exchangePanel_);
+    const auto updateStep = [this, smallPreset](bool remote) {
+        const int step = match_rules::ammoStep(role_ == Role::Infantry, remote);
+        exchangeQty_->setSingleStep(step);
+        smallPreset->setEnabled(50 % step == 0);
+        exchangeHint_->setText(QStringLiteral("%1兑换单位：%2 发").arg(
+            remote ? QStringLiteral("远程") : QStringLiteral("普通")).arg(step));
+    };
+    connect(exchangeRemote_, &QCheckBox::toggled, this, updateStep);
+    updateStep(false);
     exchangeHint_->setStyleSheet(QStringLiteral("color:#ffc46a;font-size:13px;"));
     layout->addWidget(exchangeHint_);
     exchangeStatus_ = new QLabel(exchangePanel_);
@@ -148,11 +158,11 @@ void Window::updateExchangePanel() {
         return value.isDouble() ? QString::number(value.toInt()) : QStringLiteral("--");
     };
     exchangeOwned_->setText(number(messageFields("RobotDynamicStatus"), "remainingAmmo"));
-    // 下行 23 条消息没有独立的“可兑换上限”字段，避免误用 Buff.buffLevel。
-    exchangeLimit_->setText(QStringLiteral("--"));
+    const auto limit = ownBuffs_.find(6);
+    exchangeLimit_->setText(limit == ownBuffs_.end() ? QStringLiteral("--") : QString::number(limit->second.level));
     exchangeGold_->setText(number(messageFields("GlobalLogisticsStatus"), "remainingEconomy"));
     exchangeQty_->setEnabled(exchangeCmdType_ != 0);
-    if (exchangeCmdType_ == 0) exchangeHint_->setText(QStringLiteral("英雄=42mm，步兵=17mm；其他兵种不支持"));
+    exchangeRemote_->setEnabled(exchangeCmdType_ != 0);
     QString reason;
     const int cost = respawnCost(reason);
     respawnButton_->setEnabled(cost >= 0);
@@ -162,15 +172,21 @@ void Window::updateExchangePanel() {
 
 void Window::sendExchange() {
     if (!exchangePanel_ || exchangeCmdType_ == 0) return;
-    if (!client_) {
-        exchangeHint_->setText(QStringLiteral("未连接，无法发送"));
+    if (!client_ || !connected_) {
+        showExchangeStatus(QStringLiteral("未连接，无法发送"), QColor("#ff8a1f"));
         return;
     }
     const int quantity = exchangeQty_->value();
-    const int cmdType = exchangeRemote_->isChecked() ? 5 : exchangeCmdType_;
-    if (quantity <= 0 || (cmdType == 1 && quantity % 10 != 0)) {
-        exchangeHint_->setText(quantity <= 0 ? QStringLiteral("数量必须为正整数")
-                                            : QStringLiteral("普通 17mm 兑换数量须为 10 的倍数"));
+    const bool remote = exchangeRemote_->isChecked();
+    const bool small = exchangeCmdType_ == 1;
+    const int cmdType = remote ? 5 : exchangeCmdType_;
+    if (!match_rules::validQuantity(quantity, small, remote)) {
+        showExchangeStatus(QStringLiteral("数量须为 %1 的正整数倍").arg(match_rules::ammoStep(small, remote)),
+                           QColor("#ff8a1f"));
+        return;
+    }
+    if (remote && !match_rules::remoteAmmoAllowed(messageFields("RobotDynamicStatus"))) {
+        showExchangeStatus(QStringLiteral("未确认脱战及远程补弹许可"), QColor("#ff8a1f"));
         return;
     }
     auto command = std::make_unique<rm2027::CommonCommand>();
