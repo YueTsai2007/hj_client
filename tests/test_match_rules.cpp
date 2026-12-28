@@ -14,6 +14,20 @@ int main() {
     check(validQuantity(1, false, false) && !validQuantity(0, false, false), "42mm local");
     check(validQuantity(200, true, true) && !validQuantity(150, true, true), "17mm remote");
     check(validQuantity(10, false, true) && !validQuantity(9, false, true), "42mm remote");
+    check(alignedAmmoQuantity(150, true, true) == 100, "17mm remote rounds down");
+    check(alignedAmmoQuantity(50, true, true) == 100, "17mm remote minimum");
+    check(alignedAmmoQuantity(150, true, false) == 150, "17mm local preserves valid amount");
+    check(alignedAmmoQuantity(19, false, true) == 10, "42mm remote rounds down");
+    for (bool small : {false, true}) {
+        for (bool remote : {false, true}) {
+            for (int qty = 0; qty <= 1000; ++qty) {
+                const int aligned = alignedAmmoQuantity(qty, small, remote);
+                check(aligned <= 1000 && validQuantity(aligned, small, remote), "legal after toggle");
+                check(!validQuantity(qty, small, remote) || aligned == qty, "valid quantity unchanged");
+            }
+        }
+    }
+    check(!remoteAmmoAllowed({{"canRemoteAmmo", true}}), "missing combat status");
     check(!remoteAmmoAllowed({}), "missing status");
     check(!remoteAmmoAllowed({{"isOutOfCombat", true}}), "missing permission");
     check(!remoteAmmoAllowed({{"isOutOfCombat", false}, {"canRemoteAmmo", true}}), "in combat");

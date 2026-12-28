@@ -1,5 +1,6 @@
 #include "window.h"
 #include "hud_helpers.h"
+#include "match_rules.h"
 #include "window_helpers.h"
 #include "combat_view.h"
 #include "ui_theme.h"
@@ -195,7 +196,7 @@ void Window::updateRobotHud(const QJsonObject &respawn, const QColor &allyColor)
     const auto healOkVal = dynamic.value(QStringLiteral("canRemoteHeal"));
     const auto ammoOkVal = dynamic.value(QStringLiteral("canRemoteAmmo"));
     const bool healReady = healOkVal.isBool() && healOkVal.toBool();
-    const bool ammoReady = ammoOkVal.isBool() && ammoOkVal.toBool();
+    const bool ammoReady = match_rules::remoteAmmoAllowed(dynamic);
     if (hudSelfSupplyLbl_) {
         if (!healOkVal.isBool() && !ammoOkVal.isBool()) {
             hudSelfSupplyLbl_->setText(QStringLiteral("远程 --"));

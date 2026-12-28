@@ -83,8 +83,10 @@ void Window::buildExchangePanel() {
     layout->addWidget(exchangeRemote_);
     exchangeHint_ = new QLabel(exchangePanel_);
     const auto updateStep = [this, smallPreset](bool remote) {
-        const int step = match_rules::ammoStep(role_ == Role::Infantry, remote);
+        const bool small = role_ == Role::Infantry;
+        const int step = match_rules::ammoStep(small, remote);
         exchangeQty_->setSingleStep(step);
+        exchangeQty_->setValue(match_rules::alignedAmmoQuantity(exchangeQty_->value(), small, remote));
         smallPreset->setEnabled(50 % step == 0);
         exchangeHint_->setText(QStringLiteral("%1兑换单位：%2 发").arg(
             remote ? QStringLiteral("远程") : QStringLiteral("普通")).arg(step));

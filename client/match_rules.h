@@ -10,6 +10,12 @@ inline int ammoStep(bool small, bool remote) {
     return (small ? 10 : 1) * (remote ? 10 : 1);
 }
 
+// 切换模式时优先向下对齐，不足一个兑换单位时取最小单位。
+inline int alignedAmmoQuantity(int quantity, bool small, bool remote) {
+    const int step = ammoStep(small, remote);
+    return quantity < step ? step : quantity - quantity % step;
+}
+
 inline bool validQuantity(int quantity, bool small, bool remote) {
     return quantity > 0 && quantity % ammoStep(small, remote) == 0;
 }
