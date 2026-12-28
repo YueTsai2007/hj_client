@@ -57,16 +57,20 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
     case 1: {
         banner = true;
         bannerTag = QStringLiteral("击杀");
-        const QStringList parts = cleanParam.split(QLatin1Char(','), Qt::SkipEmptyParts);
-        if (parts.size() >= 2) {
+        // §2.2.7 的顺序是被击杀者、击杀者。
+        const QStringList parts = cleanParam.split(QLatin1Char(','));
+        if (parts.size() == 2) {
             bool okK = false, okV = false;
-            const uint32_t killer = parts.at(0).trimmed().toUInt(&okK);
-            const uint32_t victim = parts.at(1).trimmed().toUInt(&okV);
+            const uint32_t victim = parts.at(0).trimmed().toUInt(&okV);
+            const uint32_t killer = parts.at(1).trimmed().toUInt(&okK);
+            if (!okV || !okK) {
+                text = QStringLiteral("击杀事件（%1）").arg(cleanParam);
+                break;
+            }
             const int victimSide = victim >= 100 ? 1 : 0;
-            col = (okV && ownSide >= 0 && victimSide == ownSide) ? ui_theme::kWarn : ui_theme::kGreen;
+            if (ownSide >= 0) col = victimSide == ownSide ? ui_theme::kWarn : ui_theme::kGreen;
             text = QStringLiteral("%1 击毁了 %2")
-                .arg(okK ? formatRobotId(killer, ownSide) : parts.at(0),
-                     okV ? formatRobotId(victim, ownSide) : parts.at(1));
+                .arg(formatRobotId(killer, ownSide), formatRobotId(victim, ownSide));
         } else {
             bool ok = false;
             const uint32_t v = cleanParam.toUInt(&ok);
@@ -128,12 +132,10 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
         break;
     case 10:
-        banner = cleanParam == QStringLiteral("1");
+        banner = true;
         bannerTag = QStringLiteral("飞镖");
         col = ui_theme::kCyan;
-        text = cleanParam == QStringLiteral("1")
-            ? QStringLiteral("飞镖发射井闸门已开启")
-            : QStringLiteral("飞镖闸门状态变化（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        text = QStringLiteral("对方飞镖闸门已开启");
         break;
     case 11:
         banner = true;
@@ -146,13 +148,13 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         banner = false;
         bannerTag = QStringLiteral("前哨");
         col = ui_theme::kGold;
-        text = QStringLiteral("前哨站装甲停止旋转");
+        text = QStringLiteral("对方前哨站停转");
         break;
     case 13:
         banner = true;
         bannerTag = QStringLiteral("基地");
         col = ui_theme::kWarn;
-        text = QStringLiteral("基地护甲已展开");
+        text = QStringLiteral("对方基地护甲已展开");
         break;
     case 14:
         banner = true;
@@ -160,13 +162,21 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         col = ui_theme::kGoldLight;
         text = QStringLiteral("重装战亡临时激活（进入强制退出缓冲）");
         break;
-    case 15:
-        banner = false;
+    case 15: {
+        static const QStringList results = {
+            QStringLiteral("成功"), QStringLiteral("拔出"), QStringLiteral("超时"),
+            QStringLiteral("离开装配区过久"), QStringLiteral("重装战亡"),
+            QStringLiteral("四级协作超时"), QStringLiteral("主动退出"),
+            QStringLiteral("结算时未检测到能量单元"), QStringLiteral("缓冲期到期，强制结束")
+        };
+        bool ok = false;
+        const int result = cleanParam.toInt(&ok);
         bannerTag = QStringLiteral("装配");
         col = ui_theme::kCyan;
-        text = cleanParam.isEmpty() ? QStringLiteral("战队装配结果已下发")
-                                    : QStringLiteral("战队装配更新（方案 %1）").arg(cleanParam);
+        text = QStringLiteral("装配结果：%1").arg(ok ? results.value(result, cleanParam)
+                                                : cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
         break;
+    }
     case 16:
         banner = false;
         bannerTag = QStringLiteral("重装");
