@@ -3,9 +3,17 @@
 在 Ubuntu 中，从项目根目录执行：
 
 ```bash
+git submodule update --init --recursive
 cmake -S . -B build/hj-client
 cmake --build build/hj-client --target HJ_Client -j 4
 ./build/hj-client/HJ_Client --host 127.0.0.1 --port 3333 --id 3 --video-port 3334
+```
+
+默认开启 `HJ_BUILD_TESTS`。构建所有目标后运行下面的命令，检查场地坐标、下行消息频率、兑换与增益规则和地图标记。地图测试使用 Qt 的 offscreen 平台。
+
+```bash
+cmake --build build/hj-client -j 4
+(cd build/hj-client && ctest --output-on-failure)
 ```
 
 可通过 `--help` 查看选项。连接真实裁判系统时将地址、端口和机器人 ID 按实际配置修改。
@@ -18,7 +26,7 @@ Linux 图传建议使用包含 [QTBUG-102484 修复](https://github.com/qt/qtbas
 
 主界面的 `--` 表示字段未提供或数据不可用；明确发送的零值显示为 `0`。断线时主界面清除实时值，详情保留并标记历史数据。重新连接后，在收到该类型的新消息前仍会标为历史数据。
 
-地图下方可以选择雷达线格式：默认嵌套（nested），也可选择平铺（flat）。接收端格式必须与发送端一致；切换后须等待下一条雷达消息，旧数据显示会被清除。实际赛场使用的格式仍需联调确认。
+在消息详情中可以选择雷达线格式：默认嵌套（nested），也可选择平铺（flat）。接收端格式必须与发送端一致；切换后须等待下一条雷达消息，旧数据显示会被清除。实际赛场使用的格式仍需联调确认。
 
 启动后端后台
 ```python
@@ -56,8 +64,8 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 - **减少动画**：按 F3 进入数据视图，在“更多 → 减少动画”关闭准星动效和受击闪光，保留数值、预估冷却段和警告色。设置会自动保存。
 - **数据视图**：左列上地图、左下战场事件与即时战术数据；右列上双方机器人、右下图传；顶部为前哨/经济/堡垒/买活状态条。
 - **机制提示条**：`GlobalSpecialMechanism` 有生效机制时出现，按官方枚举翻译：1 己方堡垒被激活、2 对方堡垒被激活、3 R 前哨阵地、4 B 前哨阵地、5 R 基地阵地、6 B 基地阵地；3–6 的时间带符号（<0 对方推进、>0 己方推进、0 无变化）。无机制时整条隐藏。
-- **模块自检**：`RobotModuleStatus` 的 11 个模块，全部正常时合并为一格“自检正常”，只展开异常项（橙色加警告图标），无数据为灰色。
-- **刷新策略**：**收到即更新**。每条下行消息到达后由 `recordMessage` 触发一次刷新（同一轮事件循环内多次消息合并），不依赖固定频率的定时器；定时器只负责过期判断。
+- **模块自检**：`RobotModuleStatus` 的 10 个模块，全部正常时合并为一格“自检正常”，只展开异常项（橙色加警告图标），无数据为灰色。重装的 42mm 安装权限单独显示，不计入故障。
+- **刷新策略**：**收到即更新**。`recordRaw` 将待处理的界面刷新合并。每 200 毫秒另行检查过期状态，刷新摘要和告警。
 
 ## 地图与坐标归一化
 
@@ -67,9 +75,9 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
   `px = 20 + x/28*860`、`py = 11 + (1-y/15)*460`（再叠加校准偏置，`flipped_` 时 `x → 1-x`）。
 - **当前数据来源**：`RobotPosition` 已按协议换算后接入——协议 0x0203 明确坐标为 **米**，原点在**红方补给站附近的场地围挡交点**，X 轴沿场地长边指向蓝方（场地 28m × 15m）。客户端一律按米调用 `field::normX/normY`，不再用量级启发式区分 demo 归一化值。本地 `python/run_demo_server.py` 也改为发送米制坐标。
 - **接入真机时的标定步骤**：
-  1. 确认 `RobotPosition` 是否如 0x0203 一样以米为单位、原点在红方补给区角（若裁判系统换坐标系，改 `window_network.cpp` 里 `/28`、`/15` 两处）；
+  1. 确认 `RobotPosition` 是否如 0x0203 一样以米为单位、原点在红方补给区角（场地尺寸统一定义在 `client/field.h`）；
   2. 确认己方视角：蓝方是否需要 `x = 1 - x` 做镜像（目前未翻转）；
-  3. `RadarInfoToClient.target_pos_x/y` 同样按米换算后调用 `setRobotPosition`；
+  3. `RadarInfoToClient.target_pos_x/y` 按厘米转成米，再归一化并调用 `setRadarPosition`；
   4. 若底图与坐标仍有偏差，用下面的校准量微调，不再改动映射公式。
 - **上赛场的微调（可选）**：映射本身按协议算，但真实场地允许尺寸公差（规则手册：≥100mm 结构误差 ±5%），且底图裁切也有几像素误差。因此保留 4 个校准量，用环境变量传入，单位是 900×482 画布像素：
   | 变量 | 作用 | 默认 |
@@ -81,21 +89,29 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 
 ## 更新频率与过期阈值
 
-集中定义在 `client/topics.h`（唯一的频率/超时来源，避免各处散写）。频率取自通信协议表 1-5：
+参阅 [RM2027 客户端核对记录](docs/protocol/RM2027-客户端核对.md)，了解规则版本和协议兼容范围。
 
-| 消息 | 频率 | 过期阈值 |
+客户端使用 `client/topics.h` 定义显示过期阈值。发送频率依据 RM2027 通信协议 V1.0.0 表 2-1，`hj_topic_tests` 逐项对照锁定后端的消息注册表。过期阈值由客户端选择，本地演示模式下至少为 3 秒。
+
+| 下行消息 | 发送频率 | 实时字段过期阈值 |
 |---|---|---|
-| GameStatus | 1Hz | 3s |
-| GlobalUnitStatus | 3Hz | 1.5s |
-| GlobalLogisticsStatus | 10Hz | 0.8s |
-| RobotDynamicStatus | 10Hz | 0.8s |
-| RobotStaticStatus | 3Hz | 1.5s |
-| RobotRespawnStatus | 3Hz | 1.5s |
-| RobotModuleStatus | 3Hz | 1.5s |
-| RobotPosition | 1Hz | 3s |
-| RadarInfoToClient | ≤5Hz | 1.2s |
-| Buff | 3Hz | 1.5s |
-| GlobalSpecialMechanism | 1Hz | 3s |
-| Event / PenaltyInfo | 触发式（hz=0） | 3s |
+| GameStatus | 5 Hz | 3 秒 |
+| GlobalUnitStatus、GlobalLogisticsStatus、RobotStaticStatus、RobotRespawnStatus、RobotModuleStatus、Buff | 1 Hz | 1.5 秒 |
+| RobotDynamicStatus | 10 Hz | 0.8 秒 |
+| CustomByteBlock | 50 Hz | 0.8 秒 |
+| RobotPosition、GlobalSpecialMechanism、RobotInjuryStat、TechCoreMotionStateSync、RuneStatusSync、SentryStatusSync、DartSelectTargetStatusSync、RobotPerformanceSelectionSync | 1 Hz | 3 秒 |
+| RadarInfoToClient | 触发式 | 1.2 秒 |
+| Event、PenaltyInfo、SentryCtrlResult、RobotPathPlanInfo、MapClickInfo | 触发式 | 3 秒 |
 
-HUD 只在上述消息的接收计数变化时重建，因此界面刷新率跟随实际下行频率，而不是固定定时器硬刷。
+触发式消息的详情保留接收历史。雷达没有新消息时不发周期超时告警。地图标记独立保留 3 秒，切换雷达格式或收到空目标列表时立即清除雷达位置，仍有效的机器人直报位置继续显示。
+
+## 客户端代码导航
+
+| 文件 | 职责 |
+|---|---|
+| `window_network.cpp`、`window_details.cpp` | 连接状态、原始消息与类型回调、历史详情和雷达格式 |
+| `window_events.cpp`、`window_video.cpp` | 事件文案和通知、视频接收与帧刷新 |
+| `window_hud.cpp`、`window_hud_status.cpp`、`window_hud_robot.cpp` | HUD 布局、战局与队伍、本机状态与反馈 |
+| `combat_view.cpp`、`combat_indicators.cpp` | 作战舞台、动画基类、卡片、准星和模块指示器 |
+| `combat_bars.cpp`、`combat_overlays.cpp` | 血条和进度条、消息与阵亡等浮层 |
+| `window_layout.cpp`、`map.cpp`、`video_view.cpp` | 布局保存与恢复、地图标记、视频画面绘制 |

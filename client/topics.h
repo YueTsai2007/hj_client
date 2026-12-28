@@ -2,7 +2,7 @@
 #include <cstring>
 
 // 下行消息的频率与“过期”阈值集中定义，避免散落在各处。
-// 频率依据：2027 通信协议 V1.0.0 表 1-5（命令码一览）中对应数据的发送频率。
+// 频率依据：2027 通信协议 V1.0.0 表 2-1 中对应数据的发送频率。
 // 实时显示按下表的 timeoutMs 判断；本地 1 Hz 演示使用至少 3 秒的阈值。
 namespace topics {
 
@@ -14,16 +14,16 @@ struct Spec {
 };
 
 inline constexpr Spec kSpecs[] = {
-    {"GameStatus", "比赛状态", 1, 3000},
-    {"GlobalUnitStatus", "机器人血量", 3, 1500},
-    {"GlobalLogisticsStatus", "经济", 10, 800},
+    {"GameStatus", "比赛状态", 5, 3000},
+    {"GlobalUnitStatus", "机器人血量", 1, 1500},
+    {"GlobalLogisticsStatus", "经济", 1, 1500},
     {"RobotDynamicStatus", "本机状态", 10, 800},
-    {"RobotStaticStatus", "本机上限", 3, 1500},
-    {"RobotRespawnStatus", "复活状态", 3, 1500},
-    {"RobotModuleStatus", "模块状态", 3, 1500},
+    {"RobotStaticStatus", "本机上限", 1, 1500},
+    {"RobotRespawnStatus", "复活状态", 1, 1500},
+    {"RobotModuleStatus", "模块状态", 1, 1500},
     {"RobotPosition", "机器人位置", 1, 3000},
-    {"RadarInfoToClient", "雷达", 5, 1200},
-    {"Buff", "增益", 3, 1500},
+    {"RadarInfoToClient", "雷达", 0, 1200},
+    {"Buff", "增益", 1, 1500},
     {"GlobalSpecialMechanism", "特殊机制", 1, 3000},
     {"Event", "事件", 0, 3000},
     {"PenaltyInfo", "判罚", 0, 3000},

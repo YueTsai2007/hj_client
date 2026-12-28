@@ -17,14 +17,20 @@ add_executable(HJ_Client
     client/window_layout.cpp
     client/window_hud.cpp
     client/window_hud_status.cpp
+    client/window_hud_robot.cpp
     client/window_panels.cpp
     client/window_network.cpp
+    client/window_events.cpp
+    client/window_video.cpp
     client/window_status.cpp
     client/window_details.cpp
     client/video_view.cpp
     client/map.cpp
     client/brand.cpp
     client/combat_view.cpp
+    client/combat_indicators.cpp
+    client/combat_bars.cpp
+    client/combat_overlays.cpp
     client/floating_panel.cpp
     client/resources.qrc
 )
@@ -41,4 +47,16 @@ if(HJ_BUILD_TESTS)
     add_executable(hj_logic_tests tests/test_logic.cpp)
     target_include_directories(hj_logic_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/client)
     add_test(NAME hj_logic_tests COMMAND hj_logic_tests)
+    add_executable(hj_topic_tests tests/test_topics.cpp)
+    target_include_directories(hj_topic_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/client)
+    target_link_libraries(hj_topic_tests PRIVATE rm2027_api)
+    add_test(NAME hj_topic_tests COMMAND hj_topic_tests)
+    add_executable(hj_match_tests tests/test_match_rules.cpp)
+    target_include_directories(hj_match_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/client)
+    target_link_libraries(hj_match_tests PRIVATE Qt5::Core)
+    add_test(NAME hj_match_tests COMMAND hj_match_tests)
+    add_executable(hj_map_tests tests/test_map.cpp client/map.cpp client/brand.cpp)
+    target_include_directories(hj_map_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/client)
+    target_link_libraries(hj_map_tests PRIVATE Qt5::Widgets)
+    add_test(NAME hj_map_tests COMMAND hj_map_tests -platform offscreen)
 endif()

@@ -63,6 +63,10 @@ private:
     void buildCombatView();
     void layoutCombatHud(const QRectF &content);
     void updateCombatHud();
+    int hudPixels(int base) const;
+    void updateSquadHud(const QJsonObject &unit, const QColor &allyColor, const QColor &enemyColor);
+    void updateMechanismHud(const QColor &allyColor, const QColor &enemyColor);
+    void updateRobotHud(const QJsonObject &respawn, const QColor &allyColor);
     void syncOverlayVisibility();
     void buildExchangePanel();
     void buildModulePanelDock();
@@ -86,6 +90,8 @@ private:
     static QString zoneName(bool blueZone, const QString &zone, int ownSide);
     static QString formatEventText(int eventId, const QString &param, int ownSide, bool *showBanner, QString *tag, QColor *accent);
     void start(const QString &host, quint16 port, const QString &id, quint16 videoPort);
+    void applyConnectionState(bool connected, uint64_t epoch);
+    void startVideo(quint16 videoPort);
     void updateVideo();
     void markStale();
     void resetMatchState(bool disconnect);
@@ -111,6 +117,7 @@ private:
         std::string error;
         uint64_t count = 0;
         uint64_t connectionEpoch = 0;
+        uint64_t radarFormatEpoch = 0;
         qint64 receivedAt = 0;
         qint64 receivedTick = 0;
     };
@@ -123,6 +130,7 @@ private:
     std::map<std::string, MessageRecord> records_;
     // Transport epoch is accessed under recordsMutex_; GUI epoch is UI-thread only.
     uint64_t transportEpoch_ = 0;
+    uint64_t radarFormatEpoch_ = 0;
     bool transportConnected_ = false;
     uint64_t connectionEpoch_ = 0;
     MessageRecord ownStaticStatus_;
@@ -215,8 +223,7 @@ private:
     struct ActiveBuff {
         int type = 0;
         int level = 0;
-        int leftSec = 0;
-        int maxSec = 0;
+        qint64 leftSec = 0;
         qint64 tick = 0;
     };
     std::map<int, ActiveBuff> ownBuffs_;
@@ -227,7 +234,7 @@ private:
     bool lowHpAlerted_ = false;
     int lastRuneStatus_ = -1;
     int lastDartOpen_ = -1;
-    std::array<int, 11> lastModuleStates_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
+    std::array<int, 10> lastModuleStates_{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
     bool focusMode_ = false;
     QLabel *hudClock_ = nullptr, *hudStage_ = nullptr, *hudLeftScore_ = nullptr, *hudRightScore_ = nullptr;
     HudCard *hudOutpostAllyCard_ = nullptr, *hudOutpostEnemyCard_ = nullptr;

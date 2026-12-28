@@ -232,7 +232,7 @@ void Window::updateAlert() {
         report("GlobalLogisticsStatus", "经济");
         report("RobotDynamicStatus", "本机状态");
         report("RobotModuleStatus", "模块状态");
-        report("RadarInfoToClient", "雷达");
+        // 雷达为触发式消息，坐标仍按 markStale() 过期，静默不代表链路异常。
         if (!health_.empty() && health_.size() != 8)
             issues << QStringLiteral("机器人血量数据长度异常");
     }
@@ -337,19 +337,19 @@ void Window::refreshSummary() {
         analysis_->setText(html);
     }
     if (modulePanel_ || hudModuleStrip_) {
-        static const char *keys[11] = {
+        static const char *keys[10] = {
             "powerManager", "mainController", "capacitor", "videoTransmission", "armor", "rfid",
-            "lightStrip", "smallShooter", "bigShooter", "uwb", "modular42mm"
+            "lightStrip", "smallShooter", "bigShooter", "uwb"
         };
-        static const char *labels[11] = {
+        static const char *labels[10] = {
             "电源管理", "主控", "超级电容", "图传", "装甲", "RFID",
-            "灯带", "小测速", "大测速", "UWB", "42mm模块"
+            "灯带", "小测速", "大测速", "UWB"
         };
         const qint64 modAge = dataAgeMs("RobotModuleStatus");
         const bool modValid = modAge >= 0 && modAge <= dataTimeoutMs("RobotModuleStatus");
         const auto modules = modValid ? messageFields("RobotModuleStatus") : QJsonObject{};
-        std::array<int, 11> states{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
-        for (size_t i = 0; i < moduleDots_.size(); ++i) {
+        std::array<int, 10> states{{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
+        for (size_t i = 0; i < states.size(); ++i) {
             const auto value = modules.value(QLatin1String(keys[i]));
             QString color = QStringLiteral("#6d7885");
             if (modValid && value.isDouble()) {
@@ -363,6 +363,14 @@ void Window::refreshSummary() {
                 const QString style = QStringLiteral("color:%1;font-size:12px;").arg(color);
                 if (moduleDots_[i]->styleSheet() != style) moduleDots_[i]->setStyleSheet(style);
             }
+        }
+        // §2.2.12 字段 11 是重装的安装权限，不能计入离线模块。
+        if (auto *permission = moduleDots_.back()) {
+            permission->setVisible(role_ == Role::Hero);
+            const int granted = modules.value("modular42mm").toInt(-1);
+            permission->setText(granted == 1 ? QStringLiteral("42mm 已授权")
+                                : granted == 0 ? QStringLiteral("42mm 未授权")
+                                               : QStringLiteral("42mm --"));
         }
         if (hudModuleStrip_) {
             const int rows = hudModuleStrip_->rowCount();

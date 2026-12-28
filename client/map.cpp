@@ -32,16 +32,36 @@ void Map::setMirror(bool mirror) {
     schematic_ = {};
     update();
 }
-void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
+namespace {
+bool validPosition(uint id, QPointF position) {
     const uint number = id % 100;
-    if (id > 107 ||
-        (number != 1 && number != 3 && number != 4 && number != 7) ||
-        !(position.x() >= 0 && position.x() <= 1 && position.y() >= 0 && position.y() <= 1))
-        return;
+    return id <= 107 && (number == 1 || number == 3 || number == 4 || number == 7) &&
+           position.x() >= 0 && position.x() <= 1 && position.y() >= 0 && position.y() <= 1;
+}
+}
+
+void Map::setRobotPosition(uint id, QPointF position, qreal yaw) {
+    if (!validPosition(id, position)) return;
     auto &robot = robots_[id];
     robot.position = position;
     if (!std::isnan(yaw)) robot.yaw = yaw;
     robot.age.start();
+    robot.radarAge.invalidate();
+    update();
+}
+
+void Map::setRadarPosition(uint id, QPointF position) {
+    if (!validPosition(id, position)) return;
+    auto &robot = robots_[id];
+    robot.radarPosition = position;
+    robot.radarAge.start();
+    update();
+}
+
+void Map::clearRadarPositions() {
+    // 切换雷达线格式时，仍然有效的机器人直报位置需要保留。
+    for (auto &robot : robots_) robot.radarAge.invalidate();
+    expireRobotPositions();
     update();
 }
 
@@ -51,12 +71,21 @@ void Map::clearRobotPositions() {
 }
 
 void Map::expireRobotPositions() {
-    const auto count = robots_.size();
+    bool changed = false;
     for (auto it = robots_.begin(); it != robots_.end();) {
-        if (it->age.elapsed() >= 3000) it = robots_.erase(it);
+        if (it->age.isValid() && it->age.elapsed() >= 3000) {
+            it->age.invalidate();
+            it->yaw = qQNaN();
+            changed = true;
+        }
+        if (it->radarAge.isValid() && it->radarAge.elapsed() >= 3000) {
+            it->radarAge.invalidate();
+            changed = true;
+        }
+        if (!it->age.isValid() && !it->radarAge.isValid()) it = robots_.erase(it);
         else ++it;
     }
-    if (robots_.size() != count) update();
+    if (changed) update();
 }
 
 void Map::setStatus(uint ownId, const std::vector<uint32_t> &health, const std::vector<uint32_t> &maxHealth) {
@@ -93,7 +122,7 @@ void Map::paintEvent(QPaintEvent *) {
     const qreal barWidth = qMax(10.0, radius * 2.6);
     const qreal barHeight = qMax(2.0, radius * 0.34);
     for (auto it = robots_.cbegin(); it != robots_.cend(); ++it) {
-        const auto position = it->position;
+        const auto position = it->radarAge.isValid() ? it->radarPosition : it->position;
         const qreal nx = (flipped_ != mirror_) ? 1.0 - position.x() : position.x();
         const qreal ny = flipped_ ? position.y() : (1.0 - position.y());
         const auto point = fieldOrigin + QPointF(nx * fieldWidth + calX_ * fit,
