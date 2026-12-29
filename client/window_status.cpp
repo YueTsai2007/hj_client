@@ -14,6 +14,7 @@
 #include <QStyle>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonValue>
 #include <optional>
 
 namespace {
@@ -274,14 +275,24 @@ void Window::refreshSummary() {
         const auto postAlly = field("GlobalUnitStatus", blue ? "outpostBHealth" : "outpostRHealth");
         const auto postEnemy = field("GlobalUnitStatus", blue ? "outpostRHealth" : "outpostBHealth");
         const auto economy = field("GlobalLogisticsStatus", "remainingEconomy");
-        const auto fortAlly = field("GlobalUnitStatus", "baseStatus");
-        const auto fortEnemy = field("GlobalUnitStatus", "enemyBaseStatus");
+        const auto baseStatusText = [](const QJsonValue &value) {
+            if (!value.isDouble()) return QStringLiteral("--");
+            switch (value.toInt()) {
+            case 0: return QStringLiteral("防御");
+            case 1: return QStringLiteral("未展");
+            case 2: return QStringLiteral("展开");
+            default: return QString::number(value.toInt());
+            }
+        };
+        const auto unit = messageFields("GlobalUnitStatus");
+        const auto fortAlly = baseStatusText(unit.value(QStringLiteral("baseStatus")));
+        const auto fortEnemy = baseStatusText(unit.value(QStringLiteral("enemyBaseStatus")));
         const auto respawnGold = field("RobotRespawnStatus", "goldCostForRespawn");
         const auto canPay = messageFields("RobotRespawnStatus").value(QStringLiteral("canPayForRespawn"));
         topBar_->setText(QStringLiteral(
             "<span style='color:#8da0b3'>前哨</span> <b style='color:%8'>%1</b> : <b style='color:%9'>%2</b>"
             "　｜　<span style='color:#8da0b3'>经济</span> <span style='color:#ffc971'>%3</span>"
-            "　｜　<span style='color:#8da0b3'>堡垒</span> %4 : %5"
+            "　｜　<span style='color:#8da0b3'>基地</span> %4 : %5"
             "　｜　<span style='color:#8da0b3'>买活</span> <span style='color:#ffc971'>%6</span> 金币 %7")
             .arg(postAlly, postEnemy, economy, fortAlly, fortEnemy, respawnGold,
                  canPay.isBool() ? (canPay.toBool() ? QStringLiteral("<span style='color:#7fe0a8'>可买</span>") : QStringLiteral("<span style='color:#6d7885'>不可买</span>")) : QStringLiteral("--"),

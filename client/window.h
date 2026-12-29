@@ -231,6 +231,7 @@ private:
     uint64_t previousRoundDynamicCount_ = 0;
     int lastAmmo_ = -1;
     bool wasDead_ = false;
+    bool deathKillerLogged_ = false;
     bool lowHpAlerted_ = false;
     int lastRuneStatus_ = -1;
     int lastDartOpen_ = -1;
@@ -267,6 +268,7 @@ private:
     QLabel *exchangeStatus_ = nullptr;
     QSpinBox *exchangeQty_ = nullptr;
     class QCheckBox *exchangeRemote_ = nullptr;
+    std::array<QPushButton *, 3> exchangePresets_{};
     QPushButton *respawnButton_ = nullptr;
     qint64 respawnSentAt_ = -1;
     uint64_t respawnEpoch_ = 0;
