@@ -89,15 +89,17 @@ void Window::buildExchangePanel() {
         "QCheckBox::indicator:checked{background:#e8a33d;border-color:#ffd9a0;}"));
     layout->addWidget(exchangeRemote_);
     exchangeHint_ = new QLabel(exchangePanel_);
-    const auto updateStep = [this](bool remote) {
+    const auto refreshExchangeUi = [this](bool remote, bool alignQuantity) {
         const bool small = role_ == Role::Infantry;
         const int step = match_rules::ammoStep(small, remote);
         exchangeQty_->setMaximum(match_rules::ammoCap(small));
         exchangeQty_->setSingleStep(step);
-        const int aligned = match_rules::alignedAmmoQuantity(qMax(step, exchangeQty_->value()), small, remote);
-        exchangeQty_->blockSignals(true);
-        exchangeQty_->setValue(qMin(exchangeQty_->maximum(), aligned));
-        exchangeQty_->blockSignals(false);
+        if (alignQuantity) {
+            const int aligned = match_rules::alignedAmmoQuantity(qMax(step, exchangeQty_->value()), small, remote);
+            exchangeQty_->blockSignals(true);
+            exchangeQty_->setValue(qMin(exchangeQty_->maximum(), aligned));
+            exchangeQty_->blockSignals(false);
+        }
         const int multipliers[] = {1, 5, 10};
         for (int i = 0; i < 3; ++i) {
             auto *btn = exchangePresets_[static_cast<size_t>(i)];
@@ -113,11 +115,13 @@ void Window::buildExchangePanel() {
             .arg(step)
             .arg(cost < 0 ? QStringLiteral("--") : QString::number(cost)));
     };
-    connect(exchangeQty_, qOverload<int>(&QSpinBox::valueChanged), this, [updateStep, this](int) {
-        updateStep(exchangeRemote_ && exchangeRemote_->isChecked());
+    connect(exchangeQty_, qOverload<int>(&QSpinBox::valueChanged), this, [refreshExchangeUi, this](int) {
+        refreshExchangeUi(exchangeRemote_ && exchangeRemote_->isChecked(), false);
     });
-    connect(exchangeRemote_, &QCheckBox::toggled, this, updateStep);
-    updateStep(false);
+    connect(exchangeRemote_, &QCheckBox::toggled, this, [refreshExchangeUi](bool remote) {
+        refreshExchangeUi(remote, true);
+    });
+    refreshExchangeUi(false, true);
     exchangeHint_->setStyleSheet(QStringLiteral("color:#ffc46a;font-size:13px;"));
     layout->addWidget(exchangeHint_);
     exchangeStatus_ = new QLabel(exchangePanel_);
