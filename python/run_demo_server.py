@@ -26,6 +26,7 @@ OVERRIDES = {
                        current_stage=4, stage_countdown_sec=398, stage_elapsed_sec=22,
                        is_paused=False, game_result=0, end_reason=0),
     "GlobalUnitStatus": dict(base_health=5000, enemy_base_health=4710,
+                             base_status=0, enemy_base_status=2,
                              outpost_R_health=700, outpost_B_health=650,
                              robot_health=[150, 80, 120, 350, 180, 115, 75, 330],
                              robot_bullets=[12, 32, 24, 48, 10, 25, 18, 42],

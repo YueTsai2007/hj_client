@@ -18,6 +18,13 @@ int main() {
     check(alignedAmmoQuantity(50, true, true) == 100, "17mm remote minimum");
     check(alignedAmmoQuantity(150, true, false) == 150, "17mm local preserves valid amount");
     check(alignedAmmoQuantity(19, false, true) == 10, "42mm remote rounds down");
+    check(ammoCap(true) == 1000 && ammoCap(false) == 100, "team ammo caps");
+    check(ammoGoldCost(10, true, false) == 10, "17mm local gold");
+    check(ammoGoldCost(100, true, true) == 150, "17mm remote gold");
+    check(ammoGoldCost(1, false, false) == 10, "42mm local gold");
+    check(ammoGoldCost(10, false, true) == 150, "42mm remote gold");
+    check(ammoGoldCost(100, false, false) == 1000, "42mm full local quota gold");
+    check(ammoGoldCost(9, true, false) < 0 && ammoGoldCost(0, true, false) < 0, "invalid gold");
     for (bool small : {false, true}) {
         for (bool remote : {false, true}) {
             for (int qty = 0; qty <= 1000; ++qty) {

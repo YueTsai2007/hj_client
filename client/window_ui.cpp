@@ -201,7 +201,7 @@ void Window::setupUi() {
     workspace_->addWidget(primaryColumn_);
     workspace_->addWidget(sidebar_);
     shellLayout->addWidget(workspace_, 1);
-    // ClearWei 式顶部状态条：前哨 / 经济 / 堡垒 / 买活金币
+    // ClearWei 式顶部状态条：前哨 / 经济 / 基地 / 买活金币
     topBar_ = new QLabel(QStringLiteral("等待数据"));
     topBar_->setObjectName("topBar");
     topBar_->setTextFormat(Qt::RichText);

@@ -31,6 +31,8 @@ int main() {
     expect(std::fabs(nx - 1.0) < 1e-12 && std::fabs(ny - 1.0) < 1e-12, "far corner maps to 1,1");
 
     expect(topics::timeoutMs("GameStatus") == 3000, "GameStatus timeout");
+    expect(topics::timeoutMs("GlobalUnitStatus") == 2500, "GlobalUnitStatus timeout");
+    expect(topics::timeoutMs("GlobalLogisticsStatus") == 2500, "GlobalLogisticsStatus timeout");
     expect(topics::timeoutMs("RobotDynamicStatus") == 800, "RobotDynamicStatus timeout");
     expect(topics::timeoutMs("RadarInfoToClient") == 1200, "Radar timeout");
     expect(topics::hz("Event") == 0, "Event is trigger-based");

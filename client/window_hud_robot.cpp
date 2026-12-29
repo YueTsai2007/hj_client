@@ -89,46 +89,53 @@ void Window::updateRobotHud(const QJsonObject &respawn, const QColor &allyColor)
         const auto pendingVal = respawn.value(QStringLiteral("isPendingRespawn"));
         const bool isPending = respValid && pendingVal.isBool() && pendingVal.toBool();
         const bool isDeadHp = hpOk && hpValue == 0;
-
-        DeathOverlay::State ds;
-        ds.active = isDeadHp || isPending;
-        ds.isPendingRespawn = isPending;
-        if (ds.active) {
-            if (injValid) {
-                auto intOpt = [&inj](const char *k) {
-                    const auto v = inj.value(QLatin1String(k));
-                    return v.isDouble() ? v.toInt() : -1;
-                };
-                ds.totalDamage = intOpt("totalDamage");
-                ds.smallDamage = intOpt("smallProjectileDamage");
-                ds.largeDamage = intOpt("largeProjectileDamage");
-                ds.penaltyDamage = intOpt("penaltyDamage");
-                const int killerId = intOpt("killerId");
-                if (killerId > 0) ds.killerText = formatRobotId(static_cast<uint32_t>(killerId), ownSide_);
+        // 血量和复活状态同时过期时保持上次阵亡标记，避免恢复后重复报阵亡。
+        if (hpOk || respValid) {
+            DeathOverlay::State ds;
+            ds.active = isDeadHp || isPending;
+            ds.isPendingRespawn = isPending;
+            if (ds.active) {
+                if (injValid) {
+                    auto intOpt = [&inj](const char *k) {
+                        const auto v = inj.value(QLatin1String(k));
+                        return v.isDouble() ? v.toInt() : -1;
+                    };
+                    ds.totalDamage = intOpt("totalDamage");
+                    ds.smallDamage = intOpt("smallProjectileDamage");
+                    ds.largeDamage = intOpt("largeProjectileDamage");
+                    ds.penaltyDamage = intOpt("penaltyDamage");
+                    const int killerId = intOpt("killerId");
+                    if (killerId > 0) ds.killerText = formatRobotId(static_cast<uint32_t>(killerId), ownSide_);
+                }
+                if (respValid) {
+                    auto intOpt = [&respawn](const char *k) {
+                        const auto v = respawn.value(QLatin1String(k));
+                        return v.isDouble() ? v.toInt() : -1;
+                    };
+                    ds.currentProgress = intOpt("currentRespawnProgress");
+                    ds.totalProgress = intOpt("totalRespawnProgress");
+                    ds.canFreeRespawn = respawn.value(QStringLiteral("canFreeRespawn")).toBool(false);
+                    ds.canPayRespawn = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
+                    ds.payGold = intOpt("goldCostForRespawn");
+                }
+                if (!wasDead_) {
+                    lowHpAlerted_ = true;
+                    deathKillerLogged_ = !ds.killerText.isEmpty();
+                    addEvent(QStringLiteral("本机已阵亡%1").arg(ds.killerText.isEmpty() ? QString() : QStringLiteral(" · 被 %1 击毁").arg(ds.killerText)));
+                } else if (!deathKillerLogged_ && !ds.killerText.isEmpty()) {
+                    deathKillerLogged_ = true;
+                    addEvent(QStringLiteral("本机被 %1 击毁").arg(ds.killerText));
+                }
+            } else if (wasDead_ && hpOk && hpValue > 0) {
+                lowHpAlerted_ = false;
+                deathKillerLogged_ = false;
+                addEvent(QStringLiteral("本机已复活重返战场（%1 / %2 HP）").arg(hpValue).arg(maxHp),
+                         true, QStringLiteral("复活"), ui_theme::kGreen);
             }
-            if (respValid) {
-                auto intOpt = [&respawn](const char *k) {
-                    const auto v = respawn.value(QLatin1String(k));
-                    return v.isDouble() ? v.toInt() : -1;
-                };
-                ds.currentProgress = intOpt("currentRespawnProgress");
-                ds.totalProgress = intOpt("totalRespawnProgress");
-                ds.canFreeRespawn = respawn.value(QStringLiteral("canFreeRespawn")).toBool(false);
-                ds.canPayRespawn = respawn.value(QStringLiteral("canPayForRespawn")).toBool(false);
-                ds.payGold = intOpt("goldCostForRespawn");
-            }
-            if (!wasDead_) {
-                lowHpAlerted_ = true;
-                addEvent(QStringLiteral("本机已阵亡%1").arg(ds.killerText.isEmpty() ? QString() : QStringLiteral(" · 被 %1 击毁").arg(ds.killerText)));
-            }
-        } else if (wasDead_ && hpOk && hpValue > 0) {
-            lowHpAlerted_ = false;
-            addEvent(QStringLiteral("本机已复活重返战场（%1 / %2 HP）").arg(hpValue).arg(maxHp),
-                     true, QStringLiteral("复活"), ui_theme::kGreen);
+            wasDead_ = ds.active;
+            deathOverlay_->setState(ds);
+            syncOverlayVisibility();
         }
-        wasDead_ = ds.active;
-        deathOverlay_->setState(ds);
-        syncOverlayVisibility();
     }
 
     qreal heatRatio = -1.0;

@@ -20,6 +20,15 @@ inline bool validQuantity(int quantity, bool small, bool remote) {
     return quantity > 0 && quantity % ammoStep(small, remote) == 0;
 }
 
+// 表 5-7：17mm 全队上限 1000 发，42mm 全队上限 100 发。
+inline int ammoCap(bool small) { return small ? 1000 : 100; }
+
+// 表 5-7：非远程 10 金币/单位，远程 150 金币/单位。
+inline int ammoGoldCost(int quantity, bool small, bool remote) {
+    if (!validQuantity(quantity, small, remote)) return -1;
+    return (quantity / ammoStep(small, remote)) * (remote ? 150 : 10);
+}
+
 inline bool remoteAmmoAllowed(const QJsonObject &dynamic) {
     return dynamic.value("canRemoteAmmo").toBool() && dynamic.value("isOutOfCombat").toBool();
 }

@@ -120,7 +120,9 @@ void Window::resetMatchState(bool disconnect) {
     lastAmmo_ = -1;
     ownStaticStatus_ = {};
     wasDead_ = false;
+    deathKillerLogged_ = false;
     lowHpAlerted_ = false;
+    respawnSentAt_ = -1;
     lastRuneStatus_ = -1;
     lastDartOpen_ = -1;
     lastModuleStates_.fill(-1);

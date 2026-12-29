@@ -62,7 +62,7 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 - **作战视图**：全屏铺满舞台（`CombatView` 使用整个视口，不再 letterbox 留黑边）；HUD 按 `scale = min(宽/1920, 高/1080)` 缩放。
 - **动态反馈**：左弧的半透明段按本机冷却速率估计停火 1 秒可散去的热量，不考虑后续开火或增益。超过上限的 78% 时弧线脉动。弹量减少时准星扩张，中心点不动；重装余弹 ≤3、其他兵种 ≤20 时图标短暂闪动，随后保持橙色。掉血时右弧保留短暂残影并显示损失值。
 - **减少动画**：按 F3 进入数据视图，在“更多 → 减少动画”关闭准星动效和受击闪光，保留数值、预估冷却段和警告色。设置会自动保存。
-- **数据视图**：左列上地图、左下战场事件与即时战术数据；右列上双方机器人、右下图传；顶部为前哨/经济/堡垒/买活状态条。
+- **数据视图**：左列上地图、左下战场事件与即时战术数据；右列上双方机器人、右下图传；顶部为前哨/经济/基地/买活状态条。
 - **机制提示条**：`GlobalSpecialMechanism` 有生效机制时出现，按官方枚举翻译：1 己方堡垒被激活、2 对方堡垒被激活、3 R 前哨阵地、4 B 前哨阵地、5 R 基地阵地、6 B 基地阵地；3–6 的时间带符号（<0 对方推进、>0 己方推进、0 无变化）。无机制时整条隐藏。
 - **模块自检**：`RobotModuleStatus` 的 10 个模块，全部正常时合并为一格“自检正常”，只展开异常项（橙色加警告图标），无数据为灰色。重装的 42mm 安装权限单独显示，不计入故障。
 - **刷新策略**：**收到即更新**。`recordRaw` 将待处理的界面刷新合并。每 200 毫秒另行检查过期状态，刷新摘要和告警。
@@ -96,7 +96,7 @@ HJ_DEMO_VIDEO_BG=1 ./build/hj-client/HJ_Client --id 3
 | 下行消息 | 发送频率 | 实时字段过期阈值 |
 |---|---|---|
 | GameStatus | 5 Hz | 3 秒 |
-| GlobalUnitStatus、GlobalLogisticsStatus、RobotStaticStatus、RobotRespawnStatus、RobotModuleStatus、Buff | 1 Hz | 1.5 秒 |
+| GlobalUnitStatus、GlobalLogisticsStatus、RobotStaticStatus、RobotRespawnStatus、RobotModuleStatus、Buff | 1 Hz | 2.5 秒 |
 | RobotDynamicStatus | 10 Hz | 0.8 秒 |
 | CustomByteBlock | 50 Hz | 0.8 秒 |
 | RobotPosition、GlobalSpecialMechanism、RobotInjuryStat、TechCoreMotionStateSync、RuneStatusSync、SentryStatusSync、DartSelectTargetStatusSync、RobotPerformanceSelectionSync | 1 Hz | 3 秒 |

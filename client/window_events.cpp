@@ -79,25 +79,48 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         }
         break;
     }
-    case 2:
+    case 2: {
         banner = true;
         bannerTag = QStringLiteral("前哨");
         col = ui_theme::kGoldLight;
-        text = cleanParam.isEmpty() ? QStringLiteral("前哨站已被摧毁")
-                                    : QStringLiteral("前哨站已被摧毁（%1）").arg(cleanParam);
+        bool ok = false;
+        const uint32_t target = cleanParam.toUInt(&ok);
+        QString name;
+        if (ok) {
+            // 2027 附录二：11 / 111 为 R / B 前哨；兼容旧编号 10 / 110。
+            if (target == 11 || target == 10) name = zoneName(false, QStringLiteral("前哨站"), ownSide);
+            else if (target == 111 || target == 110) name = zoneName(true, QStringLiteral("前哨站"), ownSide);
+        }
+        text = name.isEmpty()
+            ? (cleanParam.isEmpty() ? QStringLiteral("前哨站已被摧毁")
+                                    : QStringLiteral("前哨站已被摧毁（%1）").arg(cleanParam))
+            : QStringLiteral("%1已被摧毁").arg(name);
         break;
-    case 3:
+    }
+    case 3: {
         banner = false;
         bannerTag = QStringLiteral("机关");
         col = ui_theme::kCyan;
-        text = QStringLiteral("能量机关灯臂点亮（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        const QStringList parts = cleanParam.split(QLatin1Char(','));
+        bool okArms = false, okRings = false;
+        const int arms = parts.value(0).trimmed().toInt(&okArms);
+        const double rings = parts.value(1).trimmed().toDouble(&okRings);
+        text = (parts.size() == 2 && okArms && okRings)
+            ? QStringLiteral("大能量机关激活 %1 臂，平均 %2 环").arg(arms).arg(rings, 0, 'f', 1)
+            : QStringLiteral("能量机关灯臂点亮（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
         break;
-    case 4:
+    }
+    case 4: {
         banner = true;
         bannerTag = QStringLiteral("机关");
         col = ui_theme::kGreen;
-        text = QStringLiteral("能量机关已激活（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        bool ok = false;
+        const int kind = cleanParam.toInt(&ok);
+        text = ok && kind == 1 ? QStringLiteral("小能量机关已激活")
+             : ok && kind == 2 ? QStringLiteral("大能量机关已激活")
+             : QStringLiteral("能量机关已激活（参数 %1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
         break;
+    }
     // 阵地控制变更仅保留在底部消息流，不触发顶部横幅
     case 5:
         banner = false;
@@ -125,12 +148,30 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         text = QStringLiteral("%1控制变更：%2").arg(zoneName(true, QStringLiteral("基地阵地"), ownSide), ctrl);
         break;
     }
-    case 9:
+    case 9: {
         banner = true;
         bannerTag = QStringLiteral("飞镖");
         col = ui_theme::kGoldLight;
-        text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        const QStringList parts = cleanParam.split(QLatin1Char(','));
+        bool okSide = false, okTarget = false;
+        const int side = parts.value(0).trimmed().toInt(&okSide);
+        const int target = parts.value(1).trimmed().toInt(&okTarget);
+        static const QStringList targets = {
+            QString(), QStringLiteral("前哨站"), QStringLiteral("基地固定目标"),
+            QStringLiteral("基地随机固定目标"), QStringLiteral("基地随机移动目标"),
+            QStringLiteral("基地末端移动目标")
+        };
+        if (parts.size() == 2 && okSide && okTarget && (side == 1 || side == 2) && target >= 1 && target <= 5) {
+            const bool blueHit = side == 2;
+            const QString who = ownSide < 0
+                ? (blueHit ? QStringLiteral("蓝方") : QStringLiteral("红方"))
+                : (blueHit == (ownSide == 1) ? QStringLiteral("己方") : QStringLiteral("对方"));
+            text = QStringLiteral("%1飞镖命中%2").arg(who, targets.at(target));
+        } else {
+            text = QStringLiteral("飞镖命中目标（%1）").arg(cleanParam.isEmpty() ? QStringLiteral("--") : cleanParam);
+        }
         break;
+    }
     case 10:
         banner = true;
         bannerTag = QStringLiteral("飞镖");
@@ -141,8 +182,7 @@ QString Window::formatEventText(int eventId, const QString &param, int ownSide, 
         banner = true;
         bannerTag = QStringLiteral("警报");
         col = ui_theme::kWarn;
-        text = cleanParam.isEmpty() ? QStringLiteral("基地正在遭受攻击")
-                                    : QStringLiteral("基地遭受攻击（%1）").arg(cleanParam);
+        text = QStringLiteral("基地正在遭受攻击");
         break;
     case 12:
         banner = false;
